@@ -7,8 +7,10 @@ import {
   TouchableOpacity,
   Alert,
   ScrollView,
+  Modal,
 } from 'react-native';
 import { RegistryFormData, PaymentScheduleData } from '@/app/book-flat';
+import TermsAndConditions from './TermsAndConditions';
 
 interface Props {
   registryData: RegistryFormData;
@@ -17,94 +19,87 @@ interface Props {
   onBack: () => void;
 }
 
-// Dummy promo codes with discounts
-const PROMO_CODES = {
-  'SAVE10': { discount: 10, description: '10% discount' },
-  'FLAT5': { discount: 5, description: '5% flat discount' },
-  'WELCOME15': { discount: 15, description: '15% welcome discount' },
-  'NEWYEAR20': { discount: 20, description: '20% New Year special' },
-};
-
 const FLAT_AMOUNT = 5200000; // 52 lakhs
+
+// Payment plan options
+const PAYMENT_PLANS = [
+  { id: 'construction-linked', name: 'Construction Linked Plan (CLP)', description: 'Pay as construction progresses' },
+  { id: 'possession-based', name: 'Possession Based Plan', description: 'Pay in installments till possession' },
+  { id: 'flexi-plan', name: 'Flexi Payment Plan', description: 'Flexible payment schedule' },
+];
+
+// Payment stages with percentages and payment methods
+const PAYMENT_STAGES = [
+  {
+    stage: 'Booking / Token Payment',
+    description: 'confirmed after full payment',
+    percentage: 25,
+    paymentMethod: 'Self'
+  },
+  {
+    stage: 'Foundation Work',
+    description: 'Sale Deed',
+    percentage: 5,
+    paymentMethod: 'Self'
+  },
+  {
+    stage: 'Selected Floor Slab Work',
+    description: '',
+    percentage: 25,
+    paymentMethod: 'Bank'
+  },
+  {
+    stage: 'Brickwork + Plumbing + Electrical + Plaster Work',
+    description: '',
+    percentage: 25,
+    paymentMethod: 'Bank'
+  },
+  {
+    stage: 'Final Works',
+    description: 'Includes Putty, Granite, Wall Tiles & Flooring',
+    percentage: 10,
+    paymentMethod: 'Bank'
+  },
+  {
+    stage: 'Finishing Work',
+    description: 'Includes Painting & Final Touch-ups',
+    percentage: 5,
+    paymentMethod: 'Bank'
+  },
+  {
+    stage: 'Registry',
+    description: '',
+    percentage: 5,
+    paymentMethod: 'Self'
+  }
+];
 
 export default function PaymentScheduleForm({ registryData, initialData, onSubmit, onBack }: Props) {
   const [formData, setFormData] = useState<PaymentScheduleData>(initialData);
-  const [appliedPromo, setAppliedPromo] = useState<string>('');
-  const [promoDiscount, setPromoDiscount] = useState<number>(0);
-  const [promoMessage, setPromoMessage] = useState<string>('');
+  const [showTerms, setShowTerms] = useState(false);
 
-  const handleInputChange = (field: keyof PaymentScheduleData, value: string) => {
+  const handleInputChange = (field: keyof PaymentScheduleData, value: string | boolean) => {
     setFormData(prev => ({
       ...prev,
       [field]: value,
     }));
   };
 
-  const calculateTotal = () => {
-    const advance = parseFloat(formData.advance) || 0;
-    const bookingBasement = parseFloat(formData.bookingBasement) || 0;
-    const slab = parseFloat(formData.slab) || 0;
-    const bricksWork = parseFloat(formData.bricksWork) || 0;
-    const plaster = parseFloat(formData.plaster) || 0;
-    const finishing = parseFloat(formData.finishing) || 0;
-    
-    return advance + bookingBasement + slab + bricksWork + plaster + finishing;
+  const calculateHomeLoanAmount = () => {
+    const percentage = parseFloat(formData.homeLoanPercentage) || 60;
+    return (FLAT_AMOUNT * percentage) / 100;
   };
 
-  const applyPromoCode = () => {
-    const promoCode = formData.promoCode.toUpperCase();
-    if (PROMO_CODES[promoCode as keyof typeof PROMO_CODES]) {
-      const promo = PROMO_CODES[promoCode as keyof typeof PROMO_CODES];
-      const total = calculateTotal();
-      const discountAmount = (total * promo.discount) / 100;
-      
-      setAppliedPromo(promoCode);
-      setPromoDiscount(discountAmount);
-      setPromoMessage(`🎉 Congratulations! You saved ₹${discountAmount.toLocaleString('en-IN')} with ${promo.description}!`);
-    } else {
-      setAppliedPromo('');
-      setPromoDiscount(0);
-      setPromoMessage('❌ Invalid promo code. Please try again.');
-    }
-  };
-
-  const getFinalTotal = () => {
-    return calculateTotal() - promoDiscount;
+  const calculateSelfContributionAmount = () => {
+    const percentage = parseFloat(formData.selfContributionPercentage) || 40;
+    return (FLAT_AMOUNT * percentage) / 100;
   };
 
   const validateForm = () => {
-    const { advance, bookingBasement, slab, bricksWork, plaster, finishing } = formData;
-
-    if (!advance.trim()) {
-      Alert.alert('Error', 'Please enter advance amount');
+    if (!formData.termsAccepted) {
+      Alert.alert('Error', 'Please accept the terms and conditions to proceed');
       return false;
     }
-
-    if (!bookingBasement.trim()) {
-      Alert.alert('Error', 'Please enter booking basement amount');
-      return false;
-    }
-
-    if (!slab.trim()) {
-      Alert.alert('Error', 'Please enter slab amount');
-      return false;
-    }
-
-    if (!bricksWork.trim()) {
-      Alert.alert('Error', 'Please enter bricks work amount');
-      return false;
-    }
-
-    if (!plaster.trim()) {
-      Alert.alert('Error', 'Please enter plaster amount');
-      return false;
-    }
-
-    if (!finishing.trim()) {
-      Alert.alert('Error', 'Please enter finishing amount');
-      return false;
-    }
-
     return true;
   };
 
@@ -144,141 +139,98 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
           <Text style={styles.summaryLabel}>Flat:</Text>
           <Text style={styles.summaryValue}>{registryData.selectedFlat}</Text>
         </View>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Flat Amount:</Text>
-          <Text style={styles.summaryValue}>₹{FLAT_AMOUNT.toLocaleString('en-IN')}</Text>
-        </View>
       </View>
 
-      {/* Payment Fields */}
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Advance (Flexible) *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.advance}
-          onChangeText={(value) => handleInputChange('advance', value)}
-          placeholder="Enter advance amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Booking Basement *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.bookingBasement}
-          onChangeText={(value) => handleInputChange('bookingBasement', value)}
-          placeholder="Enter booking basement amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Slab *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.slab}
-          onChangeText={(value) => handleInputChange('slab', value)}
-          placeholder="Enter slab amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Bricks Work *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.bricksWork}
-          onChangeText={(value) => handleInputChange('bricksWork', value)}
-          placeholder="Enter bricks work amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Plaster *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.plaster}
-          onChangeText={(value) => handleInputChange('plaster', value)}
-          placeholder="Enter plaster amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Finishing *</Text>
-        <TextInput
-          style={styles.input}
-          value={formData.finishing}
-          onChangeText={(value) => handleInputChange('finishing', value)}
-          placeholder="Enter finishing amount"
-          placeholderTextColor="#999"
-          keyboardType="numeric"
-          returnKeyType="next"
-          blurOnSubmit={false}
-        />
-      </View>
-
-      {/* Total Payable Section */}
-      <View style={styles.totalSection}>
-        <Text style={styles.totalTitle}>Total Payable</Text>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Subtotal:</Text>
-          <Text style={styles.totalAmount}>₹{calculateTotal().toLocaleString('en-IN')}</Text>
-        </View>
-        {promoDiscount > 0 && (
-          <View style={styles.totalRow}>
-            <Text style={styles.discountLabel}>Discount ({appliedPromo}):</Text>
-            <Text style={styles.discountAmount}>-₹{promoDiscount.toLocaleString('en-IN')}</Text>
+      {/* Payment Stages Section */}
+      <View style={styles.sectionContainer}>
+        <Text style={styles.sectionTitle}>• Payment Stages</Text>
+        
+        <View style={styles.costSummary}>
+          <Text style={styles.costSummaryText}>- Total Flat Cost: Rs: {FLAT_AMOUNT.toLocaleString('en-IN')}</Text>
+          <View style={styles.loanBreakdown}>
+            <Text style={styles.loanText}>
+              Home Loan: {formData.homeLoanPercentage}% = Rs: {calculateHomeLoanAmount().toLocaleString('en-IN')}*
+            </Text>
+            <Text style={styles.loanText}>
+              Self Contribution: {formData.selfContributionPercentage}% = Rs: {calculateSelfContributionAmount().toLocaleString('en-IN')}*
+            </Text>
           </View>
-        )}
-        <View style={[styles.totalRow, styles.finalTotalRow]}>
-          <Text style={styles.finalTotalLabel}>Final Total:</Text>
-          <Text style={styles.finalTotalAmount}>₹{getFinalTotal().toLocaleString('en-IN')}</Text>
+        </View>
+
+        {/* Payment Stages Table */}
+        <View style={styles.stagesTable}>
+          <View style={styles.tableHeader}>
+            <Text style={[styles.tableHeaderText, { flex: 3 }]}>Stage</Text>
+            <Text style={[styles.tableHeaderText, { flex: 1 }]}>%</Text>
+            <Text style={[styles.tableHeaderText, { flex: 1 }]}>Method</Text>
+          </View>
+
+          {PAYMENT_STAGES.map((stage, index) => (
+            <View key={index} style={styles.tableRow}>
+              <View style={{ flex: 3 }}>
+                <Text style={styles.stageName}>{stage.stage}</Text>
+                {stage.description && (
+                  <Text style={styles.stageDescription}>{stage.description}</Text>
+                )}
+              </View>
+              <Text style={[styles.tableCell, styles.percentageCell, { flex: 1 }]}>
+                {stage.percentage}%
+              </Text>
+              <Text style={[styles.tableCell, styles.methodCell, { flex: 1 }]}>
+                {stage.paymentMethod}
+              </Text>
+            </View>
+          ))}
         </View>
       </View>
 
-      {/* Promo Code Section */}
-      <View style={styles.formGroup}>
-        <Text style={styles.label}>Promo Code (Optional)</Text>
-        <View style={styles.promoContainer}>
-          <TextInput
-            style={styles.promoInput}
-            value={formData.promoCode}
-            onChangeText={(value) => handleInputChange('promoCode', value)}
-            placeholder="Enter promo code"
-            placeholderTextColor="#999"
-            autoCapitalize="characters"
-            returnKeyType="done"
-          />
-          <TouchableOpacity style={styles.applyButton} onPress={applyPromoCode}>
-            <Text style={styles.applyButtonText}>Apply</Text>
-          </TouchableOpacity>
+      {/* Loan Percentage Adjustment */}
+      <View style={styles.sectionContainer}>
+        <Text style={styles.sectionTitle}>Loan Configuration</Text>
+        <View style={styles.loanConfig}>
+          <View style={styles.loanInputGroup}>
+            <Text style={styles.loanLabel}>Home Loan Percentage:</Text>
+            <View style={styles.percentageInputContainer}>
+              <TextInput
+                style={styles.percentageInput}
+                value={formData.homeLoanPercentage}
+                onChangeText={(value) => {
+                  handleInputChange('homeLoanPercentage', value);
+                  handleInputChange('selfContributionPercentage', (100 - parseFloat(value || '0')).toString());
+                }}
+                keyboardType="numeric"
+                placeholder="60"
+              />
+              <Text style={styles.percentageSymbol}>%</Text>
+            </View>
+          </View>
+          
+          <View style={styles.loanInputGroup}>
+            <Text style={styles.loanLabel}>Self Contribution:</Text>
+            <View style={styles.percentageInputContainer}>
+              <TextInput
+                style={styles.percentageInput}
+                value={formData.selfContributionPercentage}
+                onChangeText={(value) => {
+                  handleInputChange('selfContributionPercentage', value);
+                  handleInputChange('homeLoanPercentage', (100 - parseFloat(value || '0')).toString());
+                }}
+                keyboardType="numeric"
+                placeholder="40"
+              />
+              <Text style={styles.percentageSymbol}>%</Text>
+            </View>
+          </View>
         </View>
-        {promoMessage ? (
-          <Text style={[styles.promoMessage, promoDiscount > 0 ? styles.successMessage : styles.errorMessage]}>
-            {promoMessage}
-          </Text>
-        ) : null}
-        <Text style={styles.promoHint}>
-          Try: SAVE10, FLAT5, WELCOME15, NEWYEAR20
-        </Text>
+      </View>
+
+      {/* Total Cost Summary */}
+      <View style={styles.totalSection}>
+        <Text style={styles.totalTitle}>Cost Summary</Text>
+        <View style={styles.totalRow}>
+          <Text style={styles.totalLabel}>Total Flat Cost:</Text>
+          <Text style={styles.totalAmount}>₹{FLAT_AMOUNT.toLocaleString('en-IN')}</Text>
+        </View>
       </View>
 
       {/* Remarks Section */}
@@ -297,23 +249,54 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
         />
       </View>
 
-      {/* Terms & Conditions */}
-      <View style={styles.termsContainer}>
-        <Text style={styles.termsTitle}>Terms & Conditions</Text>
-        <Text style={styles.termsText}>
-          • All payments are subject to applicable taxes{'\n'}
-          • Advance amount is non-refundable{'\n'}
-          • Payment schedule is as per construction milestones{'\n'}
-          • Registration charges and stamp duty are extra{'\n'}
-          • Possession timeline as per agreement{'\n'}
-          • Promo code discounts are subject to terms{'\n'}
-          • All disputes subject to local jurisdiction
-        </Text>
+      {/* Terms & Conditions Acceptance */}
+      <View style={styles.termsSection}>
+        <Text style={styles.termsSectionTitle}>Terms & Conditions</Text>
+        
+        <TouchableOpacity 
+          style={styles.viewTermsButton}
+          onPress={() => setShowTerms(true)}
+        >
+          <Text style={styles.viewTermsButtonText}>View Terms & Conditions</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity 
+          style={styles.checkboxContainer}
+          onPress={() => handleInputChange('termsAccepted', !formData.termsAccepted)}
+        >
+          <View style={[styles.checkbox, formData.termsAccepted && styles.checkboxChecked]}>
+            {formData.termsAccepted && <Text style={styles.checkmark}>✓</Text>}
+          </View>
+          <Text style={styles.checkboxText}>
+            I have read and agree to all the Terms & Conditions
+          </Text>
+        </TouchableOpacity>
       </View>
 
-      <TouchableOpacity style={styles.submitButton} onPress={handleSubmit}>
-        <Text style={styles.submitButtonText}>Book My Flat</Text>
+      <TouchableOpacity 
+        style={[
+          styles.submitButton, 
+          !formData.termsAccepted && styles.submitButtonDisabled
+        ]} 
+        onPress={handleSubmit}
+        disabled={!formData.termsAccepted}
+      >
+        <Text style={[
+          styles.submitButtonText,
+          !formData.termsAccepted && styles.submitButtonTextDisabled
+        ]}>
+          Confirm Booking
+        </Text>
       </TouchableOpacity>
+
+      {/* Terms and Conditions Modal */}
+      <Modal
+        visible={showTerms}
+        animationType="slide"
+        presentationStyle="pageSheet"
+      >
+        <TermsAndConditions onClose={() => setShowTerms(false)} />
+      </Modal>
     </ScrollView>
   );
 }
@@ -362,8 +345,121 @@ const styles = StyleSheet.create({
     color: '#007AFF',
     fontWeight: 'bold',
   },
-  formGroup: {
+  sectionContainer: {
+    marginBottom: 24,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 16,
+  },
+  costSummary: {
+    marginBottom: 16,
+  },
+  costSummaryText: {
+    fontSize: 16,
+    color: '#333',
+    fontWeight: 'bold',
+    marginBottom: 8,
+  },
+  loanBreakdown: {
+    marginLeft: 16,
+  },
+  loanText: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 4,
+  },
+  stagesTable: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    overflow: 'hidden',
+    marginTop: 8,
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    backgroundColor: '#e9ecef',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  tableHeaderText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#333',
+    textAlign: 'center',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: '#dee2e6',
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    backgroundColor: '#fff',
+  },
+  tableCell: {
+    fontSize: 14,
+    color: '#333',
+    textAlign: 'center',
+  },
+  stageName: {
+    fontSize: 14,
+    color: '#333',
+    fontWeight: '500',
+    textAlign: 'left',
+  },
+  stageDescription: {
+    fontSize: 12,
+    color: '#666',
+    textAlign: 'left',
+    marginTop: 2,
+  },
+  percentageCell: {
+    fontWeight: 'bold',
+  },
+  methodCell: {
+    fontWeight: '500',
+  },
+  loanConfig: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    padding: 16,
+    marginTop: 8,
+  },
+  loanInputGroup: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 12,
+  },
+  loanLabel: {
+    fontSize: 16,
+    color: '#333',
+    flex: 1,
+  },
+  percentageInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  percentageInput: {
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    fontSize: 16,
+    color: '#333',
+    width: 50,
+    textAlign: 'center',
+  },
+  percentageSymbol: {
+    fontSize: 16,
+    color: '#333',
+    marginLeft: 4,
+  },
+  formGroup: {
+    marginBottom: 20,
   },
   label: {
     fontSize: 16,
@@ -388,9 +484,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8f9fa',
     borderRadius: 8,
     padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#dee2e6',
+    marginBottom: 24,
   },
   totalTitle: {
     fontSize: 18,
@@ -413,15 +507,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#333',
   },
-  discountLabel: {
-    fontSize: 16,
-    color: '#28a745',
-  },
-  discountAmount: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#28a745',
-  },
   finalTotalRow: {
     borderTopWidth: 1,
     borderTopColor: '#dee2e6',
@@ -438,67 +523,58 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#007AFF',
   },
-  promoContainer: {
-    flexDirection: 'row',
+  termsSection: {
+    marginBottom: 24,
+  },
+  termsSectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#333',
+    marginBottom: 16,
+  },
+  viewTermsButton: {
+    backgroundColor: '#007AFF',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    marginBottom: 16,
     alignItems: 'center',
   },
-  promoInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    backgroundColor: '#fff',
-    marginRight: 8,
-  },
-  applyButton: {
-    backgroundColor: '#007AFF',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  applyButtonText: {
+  viewTermsButtonText: {
     color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 14,
+    fontSize: 16,
+    fontWeight: '600',
   },
-  promoMessage: {
-    marginTop: 8,
-    fontSize: 14,
-    fontWeight: '500',
+  checkboxContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
   },
-  successMessage: {
-    color: '#28a745',
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
+    borderColor: '#ddd',
+    borderRadius: 4,
+    marginRight: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#fff',
   },
-  errorMessage: {
-    color: '#dc3545',
+  checkboxChecked: {
+    backgroundColor: '#28a745',
+    borderColor: '#28a745',
   },
-  promoHint: {
-    fontSize: 12,
-    color: '#666',
-    marginTop: 4,
-    fontStyle: 'italic',
-  },
-  termsContainer: {
-    backgroundColor: '#fff3cd',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#ffeaa7',
-  },
-  termsTitle: {
+  checkmark: {
+    color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#856404',
-    marginBottom: 8,
   },
-  termsText: {
-    fontSize: 13,
-    color: '#856404',
-    lineHeight: 18,
+  checkboxText: {
+    fontSize: 16,
+    color: '#333',
+    flex: 1,
+    lineHeight: 22,
   },
   submitButton: {
     backgroundColor: '#28a745',
@@ -507,9 +583,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 16,
   },
+  submitButtonDisabled: {
+    backgroundColor: '#ccc',
+  },
   submitButtonText: {
     color: '#fff',
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  submitButtonTextDisabled: {
+    color: '#999',
   },
 });

@@ -24,14 +24,30 @@ export interface RegistryFormData {
 }
 
 export interface PaymentScheduleData {
-  advance: string;
-  bookingBasement: string;
-  slab: string;
-  bricksWork: string;
-  plaster: string;
-  finishing: string;
+  // Other Charges
+  electricMeterCharges: string;
+  generatorCharges: string;
+  gstPercentage: string;
+  registrationCharges: string;
+  
+  // Payment Plan Selection
+  selectedPaymentPlan: string;
+  homeLoanPercentage: string;
+  selfContributionPercentage: string;
+  
+  // Payment Stages (calculated based on plan)
+  bookingTokenPayment: string;
+  foundationWork: string;
+  selectedFloorSlab: string;
+  brickworkPlumbingElectrical: string;
+  finalWorks: string;
+  finishingWork: string;
+  registry: string;
+  
+  // Additional fields
   promoCode: string;
   remarks: string;
+  termsAccepted: boolean;
 }
 
 export default function BookFlatScreen() {
@@ -47,14 +63,30 @@ export default function BookFlatScreen() {
     direction: '',
   });
   const [paymentData, setPaymentData] = useState<PaymentScheduleData>({
-    advance: '',
-    bookingBasement: '',
-    slab: '',
-    bricksWork: '',
-    plaster: '',
-    finishing: '',
+    // Other Charges
+    electricMeterCharges: '60000',
+    generatorCharges: '30000',
+    gstPercentage: '1',
+    registrationCharges: 'As per government norms',
+    
+    // Payment Plan Selection
+    selectedPaymentPlan: 'construction-linked',
+    homeLoanPercentage: '60',
+    selfContributionPercentage: '40',
+    
+    // Payment Stages (will be calculated)
+    bookingTokenPayment: '',
+    foundationWork: '',
+    selectedFloorSlab: '',
+    brickworkPlumbingElectrical: '',
+    finalWorks: '',
+    finishingWork: '',
+    registry: '',
+    
+    // Additional fields
     promoCode: '',
     remarks: '',
+    termsAccepted: false,
   });
 
   const handleRegistrySubmit = (data: RegistryFormData) => {
