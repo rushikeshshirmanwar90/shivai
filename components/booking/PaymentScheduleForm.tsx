@@ -1,16 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import { PaymentScheduleData, RegistryFormData } from '@/app/book-flat';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import React, { useState } from 'react';
 import {
-  View,
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
   Text,
   TextInput,
-  StyleSheet,
   TouchableOpacity,
-  Alert,
-  ScrollView,
-  Modal,
+  View
 } from 'react-native';
-import { RegistryFormData, PaymentScheduleData } from '@/app/book-flat';
-import TermsAndConditions from './TermsAndConditions';
 
 interface Props {
   registryData: RegistryFormData;
@@ -31,42 +31,49 @@ const PAYMENT_PLANS = [
 // Payment stages with percentages and payment methods
 const PAYMENT_STAGES = [
   {
+    id: 'booking-token',
     stage: 'Booking / Token Payment',
     description: 'confirmed after full payment',
     percentage: 25,
     paymentMethod: 'Self'
   },
   {
+    id: 'foundation-work',
     stage: 'Foundation Work',
     description: 'Sale Deed',
     percentage: 5,
     paymentMethod: 'Self'
   },
   {
+    id: 'floor-slab',
     stage: 'Selected Floor Slab Work',
     description: '',
     percentage: 25,
     paymentMethod: 'Bank'
   },
   {
+    id: 'brickwork-plumbing',
     stage: 'Brickwork + Plumbing + Electrical + Plaster Work',
     description: '',
     percentage: 25,
     paymentMethod: 'Bank'
   },
   {
+    id: 'final-works',
     stage: 'Final Works',
     description: 'Includes Putty, Granite, Wall Tiles & Flooring',
     percentage: 10,
     paymentMethod: 'Bank'
   },
   {
+    id: 'finishing-work',
     stage: 'Finishing Work',
     description: 'Includes Painting & Final Touch-ups',
     percentage: 5,
     paymentMethod: 'Bank'
   },
   {
+    id: 'registry',
     stage: 'Registry',
     description: '',
     percentage: 5,
@@ -75,14 +82,60 @@ const PAYMENT_STAGES = [
 ];
 
 export default function PaymentScheduleForm({ registryData, initialData, onSubmit, onBack }: Props) {
-  const [formData, setFormData] = useState<PaymentScheduleData>(initialData);
-  const [showTerms, setShowTerms] = useState(false);
+  const [formData, setFormData] = useState<PaymentScheduleData>({
+    ...initialData,
+    homeLoanAmount: initialData.homeLoanAmount || '3120000', // Default 60% of 52 lakhs
+    homeLoanPercentage: initialData.homeLoanPercentage || '60.0',
+    selfContributionPercentage: initialData.selfContributionPercentage || '40.0'
+  });
+  const [paymentDates, setPaymentDates] = useState<{ [key: string]: Date | null }>({
+    'booking-token': null,
+    'foundation-work': null,
+    'floor-slab': null,
+    'brickwork-plumbing': null,
+    'final-works': null,
+    'finishing-work': null,
+    'registry': null
+  });
+  const [showDatePicker, setShowDatePicker] = useState<{ [key: string]: boolean }>({});
+  const [currentDateField, setCurrentDateField] = useState<string | null>(null);
 
   const handleInputChange = (field: keyof PaymentScheduleData, value: string | boolean) => {
     setFormData(prev => ({
       ...prev,
       [field]: value,
     }));
+  };
+
+  const handleDateChange = (stageId: string, selectedDate?: Date) => {
+    if (selectedDate) {
+      setPaymentDates(prev => ({
+        ...prev,
+        [stageId]: selectedDate
+      }));
+    }
+    setShowDatePicker(prev => ({
+      ...prev,
+      [stageId]: false
+    }));
+    setCurrentDateField(null);
+  };
+
+  const openDatePicker = (stageId: string) => {
+    setCurrentDateField(stageId);
+    setShowDatePicker(prev => ({
+      ...prev,
+      [stageId]: true
+    }));
+  };
+
+  const formatDate = (date: Date | null): string => {
+    if (!date) return 'Select Date';
+    return date.toLocaleDateString('en-GB'); // DD/MM/YYYY format
+  };
+
+  const formatDateForDatabase = (date: Date): string => {
+    return date.toISOString(); // ISO format for database storage
   };
 
   const calculateHomeLoanAmount = () => {
@@ -95,17 +148,61 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
     return (FLAT_AMOUNT * percentage) / 100;
   };
 
+  const handleLoanAmountChange = (loanAmount: string) => {
+    const amount = parseFloat(loanAmount) || 0;
+    
+    // Ensure loan amount doesn't exceed flat amount
+    if (amount > FLAT_AMOUNT) {
+      Alert.alert('Error', `Loan amount cannot exceed flat cost of ₹${FLAT_AMOUNT.toLocaleString('en-IN')}`);
+      return;
+    }
+
+    // Calculate percentages
+    const loanPercentage = (amount / FLAT_AMOUNT) * 100;
+    const selfContributionPercentage = 100 - loanPercentage;
+    
+    // Update form data
+    handleInputChange('homeLoanAmount', loanAmount);
+    handleInputChange('homeLoanPercentage', loanPercentage.toFixed(1));
+    handleInputChange('selfContributionPercentage', selfContributionPercentage.toFixed(1));
+  };
+
   const validateForm = () => {
     if (!formData.termsAccepted) {
       Alert.alert('Error', 'Please accept the terms and conditions to proceed');
       return false;
     }
+    
+    // Check if all payment dates are selected
+    const emptyDates = PAYMENT_STAGES.filter(stage => !paymentDates[stage.id]);
+    if (emptyDates.length > 0) {
+      Alert.alert('Error', 'Please select dates for all payment stages');
+      return false;
+    }
+    
     return true;
   };
 
   const handleSubmit = () => {
     if (validateForm()) {
-      onSubmit(formData);
+      // Convert dates to database format and include in form data
+      const formattedDates: { [key: string]: string } = {};
+      Object.keys(paymentDates).forEach(stageId => {
+        if (paymentDates[stageId]) {
+          formattedDates[stageId] = formatDateForDatabase(paymentDates[stageId]!);
+        }
+      });
+
+      const dataWithDates = {
+        ...formData,
+        paymentDates: formattedDates,
+        // Add customer info for notification purposes
+        customerName: registryData.name,
+        customerMobile: registryData.mobileNumber,
+        projectName: getSelectedProjectName(),
+        flatNumber: registryData.selectedFlat
+      };
+      onSubmit(dataWithDates);
     }
   };
 
@@ -146,79 +243,116 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
         <Text style={styles.sectionTitle}>• Payment Stages</Text>
         
         <View style={styles.costSummary}>
-          <Text style={styles.costSummaryText}>- Total Flat Cost: Rs: {FLAT_AMOUNT.toLocaleString('en-IN')}</Text>
+          <Text style={styles.costSummaryText}>- Total Flat Cost: ₹{FLAT_AMOUNT.toLocaleString('en-IN')}</Text>
           <View style={styles.loanBreakdown}>
             <Text style={styles.loanText}>
-              Home Loan: {formData.homeLoanPercentage}% = Rs: {calculateHomeLoanAmount().toLocaleString('en-IN')}*
+              Home Loan: {formData.homeLoanPercentage}% = ₹{calculateHomeLoanAmount().toLocaleString('en-IN')}*
             </Text>
             <Text style={styles.loanText}>
-              Self Contribution: {formData.selfContributionPercentage}% = Rs: {calculateSelfContributionAmount().toLocaleString('en-IN')}*
+              Self Contribution: {formData.selfContributionPercentage}% = ₹{calculateSelfContributionAmount().toLocaleString('en-IN')}*
             </Text>
           </View>
         </View>
 
         {/* Payment Stages Table */}
-        <View style={styles.stagesTable}>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.tableHeaderText, { flex: 3 }]}>Stage</Text>
-            <Text style={[styles.tableHeaderText, { flex: 1 }]}>%</Text>
-            <Text style={[styles.tableHeaderText, { flex: 1 }]}>Method</Text>
-          </View>
-
-          {PAYMENT_STAGES.map((stage, index) => (
-            <View key={index} style={styles.tableRow}>
-              <View style={{ flex: 3 }}>
-                <Text style={styles.stageName}>{stage.stage}</Text>
-                {stage.description && (
-                  <Text style={styles.stageDescription}>{stage.description}</Text>
-                )}
-              </View>
-              <Text style={[styles.tableCell, styles.percentageCell, { flex: 1 }]}>
-                {stage.percentage}%
-              </Text>
-              <Text style={[styles.tableCell, styles.methodCell, { flex: 1 }]}>
-                {stage.paymentMethod}
-              </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={true} style={styles.tableScrollContainer}>
+          <View style={styles.stagesTable}>
+            <View style={styles.tableHeader}>
+              <Text style={[styles.tableHeaderText, { width: 200 }]}>Stage</Text>
+              <Text style={[styles.tableHeaderText, { width: 60 }]}>%</Text>
+              <Text style={[styles.tableHeaderText, { width: 140 }]}>Payment Date</Text>
+              <Text style={[styles.tableHeaderText, { width: 80 }]}>Method</Text>
             </View>
-          ))}
-        </View>
+
+            {PAYMENT_STAGES.map((stage, index) => (
+              <View key={index} style={styles.tableRow}>
+                <View style={{ width: 200 }}>
+                  <Text style={styles.stageName}>{stage.stage}</Text>
+                  {stage.description && (
+                    <Text style={styles.stageDescription}>{stage.description}</Text>
+                  )}
+                </View>
+                <Text style={[styles.tableCell, styles.percentageCell, { width: 60 }]}>
+                  {stage.percentage}%
+                </Text>
+                <View style={{ width: 140, paddingHorizontal: 4 }}>
+                  <TouchableOpacity
+                    style={styles.datePickerButton}
+                    onPress={() => openDatePicker(stage.id)}
+                  >
+                    <Text style={[
+                      styles.datePickerText,
+                      !paymentDates[stage.id] && styles.datePickerPlaceholder
+                    ]}>
+                      {formatDate(paymentDates[stage.id])}
+                    </Text>
+                  </TouchableOpacity>
+                  
+                  {showDatePicker[stage.id] && (
+                    <DateTimePicker
+                      value={paymentDates[stage.id] || new Date()}
+                      mode="date"
+                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                      onChange={(event: any, selectedDate?: Date) => {
+                        if (event.type === 'set') {
+                          handleDateChange(stage.id, selectedDate);
+                        } else {
+                          setShowDatePicker(prev => ({
+                            ...prev,
+                            [stage.id]: false
+                          }));
+                        }
+                      }}
+                      minimumDate={new Date()}
+                    />
+                  )}
+                </View>
+                <Text style={[styles.tableCell, styles.methodCell, { width: 80 }]}>
+                  {stage.paymentMethod}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
       </View>
 
-      {/* Loan Percentage Adjustment */}
+      {/* Loan Configuration */}
       <View style={styles.sectionContainer}>
         <Text style={styles.sectionTitle}>Loan Configuration</Text>
+        <Text style={styles.sectionNote}>
+          Enter your home loan amount. The system will automatically calculate percentages and self contribution.
+        </Text>
         <View style={styles.loanConfig}>
           <View style={styles.loanInputGroup}>
-            <Text style={styles.loanLabel}>Home Loan Percentage:</Text>
-            <View style={styles.percentageInputContainer}>
+            <Text style={styles.loanLabel}>Home Loan Amount:</Text>
+            <View style={styles.amountInputContainer}>
+              <Text style={styles.currencySymbol}>₹</Text>
               <TextInput
-                style={styles.percentageInput}
-                value={formData.homeLoanPercentage}
-                onChangeText={(value) => {
-                  handleInputChange('homeLoanPercentage', value);
-                  handleInputChange('selfContributionPercentage', (100 - parseFloat(value || '0')).toString());
-                }}
+                style={styles.amountInput}
+                value={formData.homeLoanAmount || ''}
+                onChangeText={handleLoanAmountChange}
                 keyboardType="numeric"
-                placeholder="60"
+                placeholder="3120000"
+                placeholderTextColor="#999"
               />
-              <Text style={styles.percentageSymbol}>%</Text>
             </View>
           </View>
           
-          <View style={styles.loanInputGroup}>
-            <Text style={styles.loanLabel}>Self Contribution:</Text>
-            <View style={styles.percentageInputContainer}>
-              <TextInput
-                style={styles.percentageInput}
-                value={formData.selfContributionPercentage}
-                onChangeText={(value) => {
-                  handleInputChange('selfContributionPercentage', value);
-                  handleInputChange('homeLoanPercentage', (100 - parseFloat(value || '0')).toString());
-                }}
-                keyboardType="numeric"
-                placeholder="40"
-              />
-              <Text style={styles.percentageSymbol}>%</Text>
+          <View style={styles.calculatedRow}>
+            <View style={styles.calculatedItem}>
+              <Text style={styles.calculatedLabel}>Loan Percentage:</Text>
+              <Text style={styles.calculatedValue}>{formData.homeLoanPercentage}%</Text>
+            </View>
+            <View style={styles.calculatedItem}>
+              <Text style={styles.calculatedLabel}>Self Contribution:</Text>
+              <Text style={styles.calculatedValue}>₹{calculateSelfContributionAmount().toLocaleString('en-IN')}</Text>
+            </View>
+          </View>
+          
+          <View style={styles.calculatedRow}>
+            <View style={styles.calculatedItem}>
+              <Text style={styles.calculatedLabel}>Self Contribution %:</Text>
+              <Text style={styles.calculatedValue}>{formData.selfContributionPercentage}%</Text>
             </View>
           </View>
         </View>
@@ -250,16 +384,7 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
       </View>
 
       {/* Terms & Conditions Acceptance */}
-      <View style={styles.termsSection}>
-        <Text style={styles.termsSectionTitle}>Terms & Conditions</Text>
-        
-        <TouchableOpacity 
-          style={styles.viewTermsButton}
-          onPress={() => setShowTerms(true)}
-        >
-          <Text style={styles.viewTermsButtonText}>View Terms & Conditions</Text>
-        </TouchableOpacity>
-
+      <View style={styles.termsAcceptanceSection}>
         <TouchableOpacity 
           style={styles.checkboxContainer}
           onPress={() => handleInputChange('termsAccepted', !formData.termsAccepted)}
@@ -268,7 +393,7 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
             {formData.termsAccepted && <Text style={styles.checkmark}>✓</Text>}
           </View>
           <Text style={styles.checkboxText}>
-            I have read and agree to all the Terms & Conditions
+            I have read and agree to all the terms and conditions mentioned below
           </Text>
         </TouchableOpacity>
       </View>
@@ -289,14 +414,70 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
         </Text>
       </TouchableOpacity>
 
-      {/* Terms and Conditions Modal */}
-      <Modal
-        visible={showTerms}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <TermsAndConditions onClose={() => setShowTerms(false)} />
-      </Modal>
+      {/* Terms & Conditions Section */}
+      <View style={styles.termsSection}>
+        <Text style={styles.termsSectionTitle}>Terms & Conditions</Text>
+        
+        <View style={styles.termsContainer}>
+          <View style={styles.termsContent}>
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsSubTitle}>Property Transfer & Ownership</Text>
+              <Text style={styles.termsText}>
+                • No Property/Flat Transfer Allowed During Construction{'\n'}
+                • Full Ownership After Registration And Possession{'\n'}
+                • Builder Retains Rights Until Then{'\n'}
+                • Internal Changes Are Allowed Only In Brickwork Map
+              </Text>
+            </View>
+
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsSubTitle}>Amenities & Liability</Text>
+              <Text style={styles.termsText}>
+                • Non-refundable Amenities, As Per Brochure{'\n'}
+                • The Company Is Not Liable For Delays Caused By Natural Disasters Or Legal Issues{'\n'}
+                • Interior designer work will not be permitted before possession
+              </Text>
+            </View>
+
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsSubTitle}>Customer Responsibilities</Text>
+              <Text style={styles.termsText}>
+                • The Customer Is Responsible For Paying Registration Fees, Taxes, And Related Charges{'\n'}
+                • Any Extra Costs Arising From Changes Must Be Borne By The Customer{'\n'}
+                • All required loan documents must be submitted at the time of booking (if proceeding through home loan){'\n'}
+                • If paying full amount through self contribution, all PDC cheques must be submitted at the time of booking
+              </Text>
+            </View>
+
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsSubTitle}>Cancellation & Refund Policy</Text>
+              <Text style={styles.termsText}>
+                • No Interest Will Be Paid On Cancellation{'\n'}
+                • If Flat Booking Is Cancelled, Refund Will Be Issued Only After The Flat Is Resold{'\n'}
+                • 10% Cancellation Deduction Charge + 1% GST will be applied{'\n'}
+                • If Payment Is Delayed Beyond The Due Date, the Company Reserves The Right To Cancel Your Booking Without Prior Notice
+              </Text>
+            </View>
+
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsSubTitle}>Payment Terms</Text>
+              <Text style={styles.termsText}>
+                • All payments for each stage must be made in advance before commencement of the respective work{'\n'}
+                • Payment delay beyond 31 days from due date may result in suspension of offers or discounts{'\n'}
+                • 60% of the total cost will be covered through Bank Loan and 40% through Self Contribution{'\n'}
+                • Bank Loan Amount May Vary; The Company Is Not Responsible
+              </Text>
+            </View>
+
+            <View style={styles.termsSubSection}>
+              <Text style={styles.termsImportantTitle}>Important Notice</Text>
+              <Text style={styles.termsImportantText}>
+                Booking Confirms Acceptance Of All Terms And Conditions
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
     </ScrollView>
   );
 }
@@ -352,7 +533,13 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     color: '#333',
+    marginBottom: 8,
+  },
+  sectionNote: {
+    fontSize: 14,
+    color: '#666',
     marginBottom: 16,
+    fontStyle: 'italic',
   },
   costSummary: {
     marginBottom: 16,
@@ -371,11 +558,14 @@ const styles = StyleSheet.create({
     color: '#666',
     marginBottom: 4,
   },
+  tableScrollContainer: {
+    marginTop: 8,
+  },
   stagesTable: {
     backgroundColor: '#f8f9fa',
     borderRadius: 8,
     overflow: 'hidden',
-    marginTop: 8,
+    minWidth: 480, // Increased width to accommodate date picker button
   },
   tableHeader: {
     flexDirection: 'row',
@@ -417,6 +607,25 @@ const styles = StyleSheet.create({
   percentageCell: {
     fontWeight: 'bold',
   },
+  datePickerButton: {
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  datePickerText: {
+    fontSize: 12,
+    color: '#333',
+    textAlign: 'center',
+  },
+  datePickerPlaceholder: {
+    color: '#999',
+  },
   methodCell: {
     fontWeight: '500',
   },
@@ -430,12 +639,59 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 16,
   },
   loanLabel: {
     fontSize: 16,
     color: '#333',
     flex: 1,
+    fontWeight: '500',
+  },
+  amountInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  currencySymbol: {
+    fontSize: 16,
+    color: '#333',
+    marginRight: 4,
+    fontWeight: '500',
+  },
+  amountInput: {
+    fontSize: 16,
+    color: '#333',
+    minWidth: 100,
+    textAlign: 'right',
+  },
+  calculatedRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calculatedItem: {
+    flex: 1,
+    marginHorizontal: 4,
+  },
+  calculatedLabel: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 4,
+  },
+  calculatedValue: {
+    fontSize: 16,
+    color: '#007AFF',
+    fontWeight: 'bold',
+    backgroundColor: '#f0f8ff',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+    textAlign: 'center',
   },
   percentageInputContainer: {
     flexDirection: 'row',
@@ -523,14 +779,60 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#007AFF',
   },
+  termsAcceptanceSection: {
+    marginBottom: 20,
+    marginTop: 16,
+  },
   termsSection: {
     marginBottom: 24,
+    marginTop: 24,
   },
   termsSectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#333',
     marginBottom: 16,
+  },
+  termsContainer: {
+    backgroundColor: '#f8f9fa',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#dee2e6',
+    marginBottom: 16,
+  },
+  termsContent: {
+    padding: 16,
+  },
+  termsSubSection: {
+    marginBottom: 16,
+  },
+  termsSubTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#007AFF',
+    marginBottom: 8,
+  },
+  termsText: {
+    fontSize: 13,
+    color: '#333',
+    lineHeight: 18,
+    textAlign: 'justify',
+  },
+  termsImportantTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#dc3545',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  termsImportantText: {
+    fontSize: 14,
+    color: '#dc3545',
+    fontWeight: 'bold',
+    textAlign: 'center',
+    backgroundColor: '#fff3cd',
+    padding: 12,
+    borderRadius: 6,
   },
   viewTermsButton: {
     backgroundColor: '#007AFF',

@@ -1,16 +1,16 @@
+import RegistryForm from '@/components/booking/RegistryForm';
+import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  StyleSheet,
-  ScrollView,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
 } from 'react-native';
-import { router } from 'expo-router';
-import RegistryForm from '@/components/booking/RegistryForm';
 // import PaymentScheduleForm from '@/components/booking/PaymentScheduleForm';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import PaymentScheduleForm from '@/components/booking/PaymentScheduleForm';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export interface RegistryFormData {
   name: string;
@@ -32,6 +32,7 @@ export interface PaymentScheduleData {
   
   // Payment Plan Selection
   selectedPaymentPlan: string;
+  homeLoanAmount?: string; // New field for loan amount
   homeLoanPercentage: string;
   selfContributionPercentage: string;
   
@@ -43,6 +44,15 @@ export interface PaymentScheduleData {
   finalWorks: string;
   finishingWork: string;
   registry: string;
+  
+  // Payment Dates for each stage (ISO format for database)
+  paymentDates?: { [key: string]: string };
+  
+  // Customer information for notifications
+  customerName?: string;
+  customerMobile?: string;
+  projectName?: string;
+  flatNumber?: string;
   
   // Additional fields
   promoCode: string;
@@ -154,7 +164,7 @@ export default function BookFlatScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f0f2f5',
+    backgroundColor: '#F0F4FF',
   },
   keyboardView: {
     flex: 1,
