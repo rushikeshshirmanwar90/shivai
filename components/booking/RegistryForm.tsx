@@ -114,6 +114,25 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
     west: '',
   });
 
+  // Sample assigned data - in real app, this would come from API based on customer login
+  const assignedData = {
+    project: 'Padmalaxmi',
+    flat: 'Tower 1 - Floor 1 - 101',
+    projectId: 'padmalaxmi',
+    flatId: 'tower1-101',
+  };
+
+  // Pre-populate assigned project and flat
+  React.useEffect(() => {
+    if (assignedData.projectId && assignedData.flatId) {
+      setFormData(prev => ({
+        ...prev,
+        selectedProject: assignedData.projectId,
+        selectedFlat: assignedData.flatId,
+      }));
+    }
+  }, []);
+
   const handleInputChange = (field: keyof RegistryFormData, value: string) => {
     setFormData(prev => ({
       ...prev,
@@ -151,7 +170,7 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
   };
 
   const validateForm = () => {
-    const { name, mobileNumber, address, adharNumber, panNumber, selectedProject, selectedFlat } = formData;
+    const { name, mobileNumber, address, adharNumber, panNumber } = formData;
 
     if (!name.trim()) {
       Alert.alert('Error', 'Please enter your name');
@@ -175,16 +194,6 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
 
     if (!panNumber.trim() || panNumber.length !== 10) {
       Alert.alert('Error', 'Please enter a valid 10-character PAN number');
-      return false;
-    }
-
-    if (!selectedProject) {
-      Alert.alert('Error', 'Please select a project');
-      return false;
-    }
-
-    if (!selectedFlat) {
-      Alert.alert('Error', 'Please select a flat');
       return false;
     }
 
@@ -282,43 +291,19 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
       </View>
 
       <View style={styles.formGroup}>
-        <Text style={styles.label}>Select Project *</Text>
-        <View style={styles.pickerContainer}>
-          <RNPickerSelect
-            onValueChange={handleProjectChange}
-            items={PROJECTS}
-            value={formData.selectedProject}
-            placeholder={{
-              label: 'Choose a project...',
-              value: '',
-              color: '#9CA3AF',
-            }}
-            style={pickerSelectStyles}
-            useNativeAndroidPickerStyle={false}
-          />
+        <Text style={styles.label}>Assigned Project *</Text>
+        <View style={[styles.input, styles.readOnlyInput]}>
+          <Text style={styles.readOnlyText}>{assignedData.project}</Text>
         </View>
+        <Text style={styles.helperText}>This project was assigned to you by the admin</Text>
       </View>
 
       <View style={styles.formGroup}>
-        <Text style={styles.label}>Select Flat *</Text>
-        <View style={styles.pickerContainer}>
-          <RNPickerSelect
-            onValueChange={(value) => handleInputChange('selectedFlat', value)}
-            items={getAvailableFlats()}
-            value={formData.selectedFlat}
-            disabled={!formData.selectedProject}
-            placeholder={{
-              label: formData.selectedProject ? 'Choose a flat...' : 'Select project first',
-              value: '',
-              color: '#9CA3AF',
-            }}
-            style={pickerSelectStyles}
-            useNativeAndroidPickerStyle={false}
-          />
+        <Text style={styles.label}>Assigned Flat *</Text>
+        <View style={[styles.input, styles.readOnlyInput]}>
+          <Text style={styles.readOnlyText}>{assignedData.flat}</Text>
         </View>
-        {!formData.selectedProject && (
-          <Text style={styles.helperText}>Please select a project first to see available flats</Text>
-        )}
+        <Text style={styles.helperText}>This flat was assigned to you by the admin</Text>
       </View>
 
       <View style={styles.formGroup}>
@@ -415,6 +400,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 16,
     backgroundColor: '#fff',
+  },
+  readOnlyInput: {
+    backgroundColor: '#F9FAFB',
+    borderColor: '#E5E7EB',
+  },
+  readOnlyText: {
+    fontSize: 16,
+    color: '#374151',
+    fontWeight: '500',
   },
   textArea: {
     height: 80,

@@ -1,7 +1,7 @@
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -20,6 +20,41 @@ import { toast } from 'sonner-native';
 import axios from 'axios';
 import { domain } from '../lib/domain';
 import { generateOTP } from '../lib/functions';
+
+// Types for API responses
+interface Project {
+  _id: string;
+  name: string;
+  section?: Section[];
+}
+
+interface Section {
+  _id: string;
+  name: string;
+  type: string;
+  sectionId?: string; // This is the building ID
+}
+
+interface Building {
+  _id: string;
+  name: string;
+  floors: Floor[];
+}
+
+interface Floor {
+  _id: string;
+  floorNumber: number;
+  floorName?: string;
+  units: Unit[];
+}
+
+interface Unit {
+  _id: string;
+  unitNumber: string;
+  type: string;
+  area: number;
+  status: string;
+}
 
 // Sample customer data - in real app, this would come from your database
 interface Customer {
@@ -40,306 +75,28 @@ interface OTPResponse {
 }
 
 const SAMPLE_CUSTOMERS: Customer[] = [
-  // Shivai Heights - Nanded customers
-  {
-    id: 1,
-    name: 'Rajesh Kumar Sharma',
-    phone: '9876543210',
-    email: 'rajesh.sharma@email.com',
-    project: 'Shivai Heights - Nanded',
-    flat: 'A-101 (1BHK)',
-    projectValue: 'shivai-heights-nanded',
-    addedDate: '2024-01-15'
-  },
-  {
-    id: 2,
-    name: 'Sunita Joshi',
-    phone: '9876543213',
-    email: 'sunita.joshi@email.com',
-    project: 'Shivai Heights - Nanded',
-    flat: 'A-202 (2BHK)',
-    projectValue: 'shivai-heights-nanded',
-    addedDate: '2024-01-12'
-  },
-  {
-    id: 3,
-    name: 'Mahesh Patil',
-    phone: '9876543220',
-    email: 'mahesh.patil@email.com',
-    project: 'Shivai Heights - Nanded',
-    flat: 'B-301 (3BHK)',
-    projectValue: 'shivai-heights-nanded',
-    addedDate: '2024-01-08'
-  },
-  
-  // Shivai Gardens - Aurangabad customers
-  {
-    id: 4,
-    name: 'Priya Patel',
-    phone: '9876543211',
-    email: 'priya.patel@email.com',
-    project: 'Shivai Gardens - Aurangabad',
-    flat: 'G-201 (2BHK)',
-    projectValue: 'shivai-gardens-aurangabad',
-    addedDate: '2024-01-14'
-  },
-  {
-    id: 5,
-    name: 'Deepak Chavan',
-    phone: '9876543221',
-    email: 'deepak.chavan@email.com',
-    project: 'Shivai Gardens - Aurangabad',
-    flat: 'G-302 (4BHK)',
-    projectValue: 'shivai-gardens-aurangabad',
-    addedDate: '2024-01-07'
-  },
-  
-  // Shivai Towers - Pune customers
-  {
-    id: 6,
-    name: 'Amit Deshmukh',
-    phone: '9876543212',
-    email: 'amit.deshmukh@email.com',
-    project: 'Shivai Towers - Pune',
-    flat: 'T-301 (4BHK)',
-    projectValue: 'shivai-towers-pune',
-    addedDate: '2024-01-13'
-  },
-  {
-    id: 7,
-    name: 'Rohit Kulkarni',
-    phone: '9876543216',
-    email: 'rohit.kulkarni@email.com',
-    project: 'Shivai Towers - Pune',
-    flat: 'T-501 (Penthouse)',
-    projectValue: 'shivai-towers-pune',
-    addedDate: '2024-01-09'
-  },
-  {
-    id: 8,
-    name: 'Neha Bhosale',
-    phone: '9876543222',
-    email: 'neha.bhosale@email.com',
-    project: 'Shivai Towers - Pune',
-    flat: 'T-201 (3BHK)',
-    projectValue: 'shivai-towers-pune',
-    addedDate: '2024-01-06'
-  },
-  
-  // Shivai Villa - Nashik customers
-  {
-    id: 9,
-    name: 'Vikram Singh',
-    phone: '9876543214',
-    email: 'vikram.singh@email.com',
-    project: 'Shivai Villa - Nashik',
-    flat: 'V-03 (4BHK Villa)',
-    projectValue: 'shivai-villa-nashik',
-    addedDate: '2024-01-11'
-  },
-  {
-    id: 10,
-    name: 'Anita Sharma',
-    phone: '9876543223',
-    email: 'anita.sharma@email.com',
-    project: 'Shivai Villa - Nashik',
-    flat: 'V-05 (5BHK Villa)',
-    projectValue: 'shivai-villa-nashik',
-    addedDate: '2024-01-05'
-  },
-  
-  // Shivai Residency - Phase 1 customers
-  {
-    id: 11,
-    name: 'Meera Agarwal',
-    phone: '9876543215',
-    email: 'meera.agarwal@email.com',
-    project: 'Shivai Residency - Phase 1',
-    flat: 'R-203 (3BHK)',
-    projectValue: 'shivai-residency-1',
-    addedDate: '2024-01-10'
-  },
-  {
-    id: 12,
-    name: 'Suresh Jadhav',
-    phone: '9876543224',
-    email: 'suresh.jadhav@email.com',
-    project: 'Shivai Residency - Phase 1',
-    flat: 'R-101 (2BHK)',
-    projectValue: 'shivai-residency-1',
-    addedDate: '2024-01-04'
-  },
-  
-  // Shivai Enclave - Mumbai customers
-  {
-    id: 13,
-    name: 'Kavita Bhosale',
-    phone: '9876543217',
-    email: 'kavita.bhosale@email.com',
-    project: 'Shivai Enclave - Mumbai',
-    flat: 'E-501 (4BHK)',
-    projectValue: 'shivai-enclave-mumbai',
-    addedDate: '2024-01-08'
-  },
-  {
-    id: 14,
-    name: 'Ravi Desai',
-    phone: '9876543225',
-    email: 'ravi.desai@email.com',
-    project: 'Shivai Enclave - Mumbai',
-    flat: 'E-201 (2BHK)',
-    projectValue: 'shivai-enclave-mumbai',
-    addedDate: '2024-01-03'
-  },
-  {
-    id: 15,
-    name: 'Pooja Gupta',
-    phone: '9876543226',
-    email: 'pooja.gupta@email.com',
-    project: 'Shivai Enclave - Mumbai',
-    flat: 'E-301 (3BHK)',
-    projectValue: 'shivai-enclave-mumbai',
-    addedDate: '2024-01-02'
-  },
-  
-  // Shivai Paradise - Latur customers
-  {
-    id: 16,
-    name: 'Sachin Kale',
-    phone: '9876543227',
-    email: 'sachin.kale@email.com',
-    project: 'Shivai Paradise - Latur',
-    flat: 'P-301 (3BHK)',
-    projectValue: 'shivai-paradise-latur',
-    addedDate: '2024-01-01'
-  },
-  {
-    id: 17,
-    name: 'Manisha Patil',
-    phone: '9876543228',
-    email: 'manisha.patil@email.com',
-    project: 'Shivai Paradise - Latur',
-    flat: 'P-102 (1BHK)',
-    projectValue: 'shivai-paradise-latur',
-    addedDate: '2023-12-30'
-  },
-  
-  // Shivai Apartments - Nagpur customers
-  {
-    id: 18,
-    name: 'Anil Joshi',
-    phone: '9876543229',
-    email: 'anil.joshi@email.com',
-    project: 'Shivai Apartments - Nagpur',
-    flat: 'N-302 (4BHK)',
-    projectValue: 'shivai-apartments-nagpur',
-    addedDate: '2023-12-29'
-  },
-  {
-    id: 19,
-    name: 'Rekha Wagh',
-    phone: '9876543230',
-    email: 'rekha.wagh@email.com',
-    project: 'Shivai Apartments - Nagpur',
-    flat: 'N-201 (3BHK)',
-    projectValue: 'shivai-apartments-nagpur',
-    addedDate: '2023-12-28'
-  }
+  // This will be replaced with API data in the future
+  // For now, keeping some sample data for display
 ];
-
-const PROJECTS = [
-  { label: 'All Projects', value: '' },
-  { label: 'Shivai Heights - Nanded', value: 'shivai-heights-nanded' },
-  { label: 'Shivai Residency - Phase 1', value: 'shivai-residency-1' },
-  { label: 'Shivai Gardens - Aurangabad', value: 'shivai-gardens-aurangabad' },
-  { label: 'Shivai Paradise - Latur', value: 'shivai-paradise-latur' },
-  { label: 'Shivai Towers - Pune', value: 'shivai-towers-pune' },
-  { label: 'Shivai Enclave - Mumbai', value: 'shivai-enclave-mumbai' },
-  { label: 'Shivai Villa - Nashik', value: 'shivai-villa-nashik' },
-  { label: 'Shivai Apartments - Nagpur', value: 'shivai-apartments-nagpur' },
-];
-
-const FLATS = {
-  'shivai-heights-nanded': [
-    { label: 'A-101 (1BHK)', value: 'A-101 (1BHK)' },
-    { label: 'A-102 (1BHK)', value: 'A-102 (1BHK)' },
-    { label: 'A-201 (2BHK)', value: 'A-201 (2BHK)' },
-    { label: 'A-202 (2BHK)', value: 'A-202 (2BHK)' },
-    { label: 'A-301 (3BHK)', value: 'A-301 (3BHK)' },
-    { label: 'B-101 (1BHK)', value: 'B-101 (1BHK)' },
-    { label: 'B-102 (1BHK)', value: 'B-102 (1BHK)' },
-    { label: 'B-201 (2BHK)', value: 'B-201 (2BHK)' },
-    { label: 'B-202 (2BHK)', value: 'B-202 (2BHK)' },
-    { label: 'B-301 (3BHK)', value: 'B-301 (3BHK)' },
-  ],
-  'shivai-residency-1': [
-    { label: 'R-101 (2BHK)', value: 'R-101 (2BHK)' },
-    { label: 'R-102 (2BHK)', value: 'R-102 (2BHK)' },
-    { label: 'R-103 (3BHK)', value: 'R-103 (3BHK)' },
-    { label: 'R-201 (2BHK)', value: 'R-201 (2BHK)' },
-    { label: 'R-202 (2BHK)', value: 'R-202 (2BHK)' },
-    { label: 'R-203 (3BHK)', value: 'R-203 (3BHK)' },
-    { label: 'R-301 (3BHK)', value: 'R-301 (3BHK)' },
-    { label: 'R-302 (3BHK)', value: 'R-302 (3BHK)' },
-  ],
-  'shivai-gardens-aurangabad': [
-    { label: 'G-101 (1BHK)', value: 'G-101 (1BHK)' },
-    { label: 'G-102 (2BHK)', value: 'G-102 (2BHK)' },
-    { label: 'G-103 (2BHK)', value: 'G-103 (2BHK)' },
-    { label: 'G-201 (2BHK)', value: 'G-201 (2BHK)' },
-    { label: 'G-202 (3BHK)', value: 'G-202 (3BHK)' },
-    { label: 'G-203 (3BHK)', value: 'G-203 (3BHK)' },
-    { label: 'G-301 (3BHK)', value: 'G-301 (3BHK)' },
-    { label: 'G-302 (4BHK)', value: 'G-302 (4BHK)' },
-  ],
-  'shivai-paradise-latur': [
-    { label: 'P-101 (1BHK)', value: 'P-101 (1BHK)' },
-    { label: 'P-102 (1BHK)', value: 'P-102 (1BHK)' },
-    { label: 'P-201 (2BHK)', value: 'P-201 (2BHK)' },
-    { label: 'P-202 (2BHK)', value: 'P-202 (2BHK)' },
-    { label: 'P-301 (3BHK)', value: 'P-301 (3BHK)' },
-    { label: 'P-302 (3BHK)', value: 'P-302 (3BHK)' },
-  ],
-  'shivai-towers-pune': [
-    { label: 'T-101 (2BHK)', value: 'T-101 (2BHK)' },
-    { label: 'T-102 (2BHK)', value: 'T-102 (2BHK)' },
-    { label: 'T-201 (3BHK)', value: 'T-201 (3BHK)' },
-    { label: 'T-202 (3BHK)', value: 'T-202 (3BHK)' },
-    { label: 'T-301 (4BHK)', value: 'T-301 (4BHK)' },
-    { label: 'T-401 (4BHK)', value: 'T-401 (4BHK)' },
-    { label: 'T-501 (Penthouse)', value: 'T-501 (Penthouse)' },
-  ],
-  'shivai-enclave-mumbai': [
-    { label: 'E-101 (1BHK)', value: 'E-101 (1BHK)' },
-    { label: 'E-102 (1BHK)', value: 'E-102 (1BHK)' },
-    { label: 'E-201 (2BHK)', value: 'E-201 (2BHK)' },
-    { label: 'E-202 (2BHK)', value: 'E-202 (2BHK)' },
-    { label: 'E-301 (3BHK)', value: 'E-301 (3BHK)' },
-    { label: 'E-401 (3BHK)', value: 'E-401 (3BHK)' },
-    { label: 'E-501 (4BHK)', value: 'E-501 (4BHK)' },
-  ],
-  'shivai-villa-nashik': [
-    { label: 'V-01 (3BHK Villa)', value: 'V-01 (3BHK Villa)' },
-    { label: 'V-02 (3BHK Villa)', value: 'V-02 (3BHK Villa)' },
-    { label: 'V-03 (4BHK Villa)', value: 'V-03 (4BHK Villa)' },
-    { label: 'V-04 (4BHK Villa)', value: 'V-04 (4BHK Villa)' },
-    { label: 'V-05 (5BHK Villa)', value: 'V-05 (5BHK Villa)' },
-    { label: 'V-06 (5BHK Villa)', value: 'V-06 (5BHK Villa)' },
-  ],
-  'shivai-apartments-nagpur': [
-    { label: 'N-101 (2BHK)', value: 'N-101 (2BHK)' },
-    { label: 'N-102 (2BHK)', value: 'N-102 (2BHK)' },
-    { label: 'N-201 (3BHK)', value: 'N-201 (3BHK)' },
-    { label: 'N-202 (3BHK)', value: 'N-202 (3BHK)' },
-    { label: 'N-301 (3BHK)', value: 'N-301 (3BHK)' },
-    { label: 'N-302 (4BHK)', value: 'N-302 (4BHK)' },
-  ],
-};
 
 export default function AdminDashboard() {
+  // Client ID - In a real app, this would come from authentication/context
+  const CLIENT_ID = "69600d70cd1b223a43790497"; // Using the provided client ID
+
+  // Filter state
   const [selectedProject, setSelectedProject] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [customers, setCustomers] = useState<Customer[]>(SAMPLE_CUSTOMERS);
+  
+  // API Data state
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [flats, setFlats] = useState<Unit[]>([]);
+  
+  // Loading states
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const [loadingSections, setLoadingSections] = useState(false);
+  const [loadingFlats, setLoadingFlats] = useState(false);
   
   // Form state for new customer
   const [newCustomer, setNewCustomer] = useState({
@@ -347,7 +104,10 @@ export default function AdminDashboard() {
     phone: '',
     email: '',
     project: '',
+    section: '',
     flat: '',
+    price: '',
+    discountPrice: '',
   });
   
   // Email verification states
@@ -356,6 +116,180 @@ export default function AdminDashboard() {
   const [generatedOTP, setGeneratedOTP] = useState(0);
   const [showOtpInput, setShowOtpInput] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
+
+  // Fetch projects when component mounts
+  useEffect(() => {
+    fetchProjects();
+  }, []);
+
+  // Fetch projects when modal opens (refresh data)
+  useEffect(() => {
+    if (showAddModal) {
+      fetchProjects();
+    }
+  }, [showAddModal]);
+
+  // Fetch sections when project changes
+  useEffect(() => {
+    if (newCustomer.project) {
+      // Clear dependent data first
+      setNewCustomer(prev => ({ ...prev, section: '', flat: '' }));
+      setSections([]);
+      setFlats([]);
+      
+      // Then fetch new sections
+      fetchSections(newCustomer.project);
+    }
+  }, [newCustomer.project]);
+
+  // Fetch flats when section changes
+  useEffect(() => {
+    if (newCustomer.section) {
+      // Clear dependent data first
+      setNewCustomer(prev => ({ ...prev, flat: '' }));
+      setFlats([]);
+      
+      // Then fetch new flats
+      fetchFlats(newCustomer.section);
+    }
+  }, [newCustomer.section]);
+
+  const fetchProjects = async () => {
+    try {
+      setLoadingProjects(true);
+      const response = await fetch(`${domain}api/project?clientId=${CLIENT_ID}`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      console.log('Projects API Response:', data);
+      
+      if (data.success && data.data?.projects && Array.isArray(data.data.projects)) {
+        console.log('✅ Projects found:', data.data.projects.length);
+        
+        // Debug: Log each project's section data
+        data.data.projects.forEach((project: any, index: number) => {
+          console.log(`Project ${index + 1} (${project.name}):`, {
+            id: project._id,
+            name: project.name,
+            section: project.section,
+            sectionCount: project.section ? project.section.length : 0
+          });
+        });
+        
+        setProjects(data.data.projects);
+      } else {
+        console.log('⚠️ No projects found or invalid response structure');
+        toast.error('No projects found for this client.');
+        setProjects([]);
+      }
+    } catch (error) {
+      console.error('Error fetching projects:', error);
+      toast.error(`Failed to load projects: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      setProjects([]);
+    } finally {
+      setLoadingProjects(false);
+    }
+  };
+
+  const fetchSections = async (projectId: string) => {
+    try {
+      setLoadingSections(true);
+      console.log('🔍 Fetching sections for project:', projectId);
+      
+      // Find the selected project and get its sections
+      const project = projects.find(p => p._id === projectId);
+      console.log('📋 Found project:', project ? {
+        id: project._id,
+        name: project.name,
+        section: project.section,
+        sectionCount: project.section ? project.section.length : 0
+      } : 'Not found');
+      
+      if (project && project.section && Array.isArray(project.section)) {
+        console.log('✅ Setting sections:', project.section);
+        setSections(project.section);
+        console.log('📊 Sections state updated, count:', project.section.length);
+      } else {
+        console.log('⚠️ No sections found in project');
+        setSections([]);
+      }
+    } catch (error) {
+      console.error('Error fetching sections:', error);
+      toast.error('Failed to load sections');
+    } finally {
+      setLoadingSections(false);
+    }
+  };
+
+  const fetchFlats = async (sectionId: string) => {
+    try {
+      setLoadingFlats(true);
+      console.log('🏢 Fetching flats for section:', sectionId);
+      
+      // Find the section to get the correct sectionId for the building API
+      const selectedSection = sections.find(s => s._id === sectionId);
+      console.log('📋 Selected section:', selectedSection);
+      
+      if (!selectedSection) {
+        console.log('❌ Section not found');
+        setFlats([]);
+        return;
+      }
+      
+      // Use sectionId (which is the building ID) to fetch building data
+      const buildingId = selectedSection.sectionId || selectedSection._id;
+      console.log('🔍 Using building ID:', buildingId);
+      
+      const buildingResponse = await fetch(`${domain}api/building?id=${buildingId}`);
+      const buildingData = await buildingResponse.json();
+      
+      console.log('🏢 Building API response:', buildingData);
+      
+      if (buildingData.success && buildingData.data) {
+        const building = buildingData.data;
+        const allUnits: Unit[] = [];
+        
+        // Extract all units from all floors
+        if (building.floors && Array.isArray(building.floors)) {
+          building.floors.forEach((floor: Floor) => {
+            if (floor.units && Array.isArray(floor.units)) {
+              floor.units.forEach((unit: Unit) => {
+                // Only include available units
+                if (unit.status === 'Available') {
+                  allUnits.push({
+                    ...unit,
+                    // Add building and floor info to unit for better display
+                    unitNumber: `${building.name} - Floor ${floor.floorNumber} - ${unit.unitNumber}`,
+                  });
+                }
+              });
+            }
+          });
+        }
+        
+        console.log('✅ Found available units:', allUnits.length);
+        setFlats(allUnits);
+      } else {
+        console.log('⚠️ No building data found');
+        setFlats([]);
+      }
+    } catch (error) {
+      console.error('Error fetching flats:', error);
+      toast.error('Failed to load flats');
+      setFlats([]);
+    } finally {
+      setLoadingFlats(false);
+    }
+  };
   
   const handleAddCustomer = () => {
     setShowAddModal(true);
@@ -370,7 +304,7 @@ export default function AdminDashboard() {
     ? customers.filter(customer => customer.projectValue === selectedProject)
     : customers;
 
-  const handleSaveCustomer = () => {
+  const handleSaveCustomer = async () => {
     // Validation
     if (!newCustomer.name.trim()) {
       toast.error('Please enter customer name');
@@ -393,39 +327,134 @@ export default function AdminDashboard() {
       toast.error('Please select a project');
       return;
     }
+    if (!newCustomer.section) {
+      toast.error('Please select a project section');
+      return;
+    }
     if (!newCustomer.flat) {
       toast.error('Please select a flat');
       return;
     }
+    if (!newCustomer.price.trim()) {
+      toast.error('Please enter flat price');
+      return;
+    }
+    if (isNaN(Number(newCustomer.price)) || Number(newCustomer.price) <= 0) {
+      toast.error('Please enter a valid price');
+      return;
+    }
+    if (newCustomer.discountPrice.trim() && (isNaN(Number(newCustomer.discountPrice)) || Number(newCustomer.discountPrice) < 0)) {
+      toast.error('Please enter a valid discount price');
+      return;
+    }
+    if (newCustomer.discountPrice.trim() && Number(newCustomer.discountPrice) >= Number(newCustomer.price)) {
+      toast.error('Discount price must be less than the original price');
+      return;
+    }
 
-    // Create new customer object
-    const customer: Customer = {
-      id: customers.length + 1,
-      name: newCustomer.name,
-      phone: newCustomer.phone,
-      email: newCustomer.email,
-      project: PROJECTS.find(p => p.value === newCustomer.project)?.label || '',
-      flat: newCustomer.flat,
-      projectValue: newCustomer.project,
-      addedDate: new Date().toISOString().split('T')[0]
-    };
+    try {
+      // Get selected data for display and API calls
+      const project = projects.find(p => p._id === newCustomer.project);
+      const section = sections.find(s => s._id === newCustomer.section);
+      const flat = flats.find(f => f._id === newCustomer.flat);
 
-    // Add to customers list
-    setCustomers([customer, ...customers]);
-    
-    // Reset form and close modal
-    setNewCustomer({ name: '', phone: '', email: '', project: '', flat: '' });
-    setEmailVerified(false);
-    setOtp('');
-    setShowOtpInput(false);
-    setGeneratedOTP(0);
-    setShowAddModal(false);
-    
-    toast.success('Customer added successfully!');
+      if (!flat) {
+        throw new Error('Selected flat not found');
+      }
+
+      // Find the building and floor for this unit
+      const selectedSection = sections.find(s => s._id === newCustomer.section);
+      const buildingId = selectedSection?.sectionId || newCustomer.section;
+      
+      const buildingResponse = await fetch(`${domain}api/building?id=${buildingId}`);
+      const buildingData = await buildingResponse.json();
+      
+      if (!buildingData.success || !buildingData.data) {
+        throw new Error('Building not found');
+      }
+
+      const building = buildingData.data;
+      let targetFloor = null;
+      let originalUnit = null;
+
+      // Find the floor and original unit
+      for (const floor of building.floors || []) {
+        const unit = floor.units?.find((u: Unit) => u._id === newCustomer.flat);
+        if (unit) {
+          targetFloor = floor;
+          originalUnit = unit;
+          break;
+        }
+      }
+
+      if (!targetFloor || !originalUnit) {
+        throw new Error('Unit not found in building');
+      }
+
+      // Update the unit with customer information
+      const updateResponse = await fetch(
+        `${domain}api/units?id=${newCustomer.flat}&buildingId=${buildingId}&floorId=${targetFloor._id}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            ...originalUnit,
+            status: 'Booked',
+            customerInfo: {
+              name: newCustomer.name.trim(),
+              phone: newCustomer.phone.trim(),
+              email: newCustomer.email.trim(),
+            },
+            pricing: {
+              originalPrice: Number(newCustomer.price),
+              discountPrice: newCustomer.discountPrice ? Number(newCustomer.discountPrice) : null,
+              finalPrice: newCustomer.discountPrice ? Number(newCustomer.discountPrice) : Number(newCustomer.price),
+            },
+            bookingDate: new Date().toISOString(),
+          }),
+        }
+      );
+
+      const updateData = await updateResponse.json();
+
+      if (!updateData.success) {
+        throw new Error(updateData.message || 'Failed to book unit');
+      }
+
+      // Create new customer object for local display
+      const customer: Customer = {
+        id: customers.length + 1,
+        name: newCustomer.name,
+        phone: newCustomer.phone,
+        email: newCustomer.email,
+        project: project?.name || '',
+        flat: originalUnit.unitNumber,
+        projectValue: newCustomer.project,
+        addedDate: new Date().toISOString().split('T')[0]
+      };
+
+      // Add to customers list
+      setCustomers([customer, ...customers]);
+      
+      // Reset form and close modal
+      setNewCustomer({ name: '', phone: '', email: '', project: '', section: '', flat: '', price: '', discountPrice: '' });
+      setEmailVerified(false);
+      setOtp('');
+      setShowOtpInput(false);
+      setGeneratedOTP(0);
+      setShowAddModal(false);
+      
+      toast.success(`Customer added successfully! Unit ${originalUnit.unitNumber} has been booked.`);
+    } catch (error) {
+      console.error('Error adding customer:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to add customer');
+    }
   };
 
   const handleCloseModal = () => {
-    setNewCustomer({ name: '', phone: '', email: '', project: '', flat: '' });
+    setNewCustomer({ name: '', phone: '', email: '', project: '', section: '', flat: '', price: '', discountPrice: '' });
     setEmailVerified(false);
     setOtp('');
     setShowOtpInput(false);
@@ -486,12 +515,6 @@ export default function AdminDashboard() {
     } else {
       toast.error('Invalid OTP. Please try again.');
     }
-  };
-
-  const getAvailableFlats = () => {
-    if (!newCustomer.project) return [];
-    const flats = FLATS[newCustomer.project as keyof typeof FLATS] || [];
-    return flats;
   };
 
   const renderCustomerItem = ({ item }: { item: Customer }) => (
@@ -558,7 +581,10 @@ export default function AdminDashboard() {
             <Ionicons name="filter-outline" size={20} color="#6B7280" style={styles.filterIcon} />
             <RNPickerSelect
               onValueChange={setSelectedProject}
-              items={PROJECTS}
+              items={projects.map(project => ({
+                label: project.name,
+                value: project._id,
+              }))}
               value={selectedProject}
               placeholder={{
                 label: 'All Projects',
@@ -606,7 +632,7 @@ export default function AdminDashboard() {
           <Text style={styles.countText}>
             {filteredCustomers.length} Customer{filteredCustomers.length !== 1 ? 's' : ''}
             {selectedProject ? (
-              <Text style={styles.countFilter}> in {PROJECTS.find(p => p.value === selectedProject)?.label}</Text>
+              <Text style={styles.countFilter}> in {projects.find(p => p._id === selectedProject)?.name}</Text>
             ) : (
               <Text style={styles.countFilter}> (All Projects)</Text>
             )}
@@ -805,13 +831,21 @@ export default function AdminDashboard() {
             {/* Project Selection */}
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Select Project *</Text>
-              <View style={styles.modalPickerWrapper}>
+              <View style={[styles.modalPickerWrapper, loadingProjects && styles.pickerDisabled]}>
                 <RNPickerSelect
-                  onValueChange={(value) => setNewCustomer({...newCustomer, project: value, flat: ''})}
-                  items={PROJECTS.filter(p => p.value !== '')}
+                  onValueChange={(value) => setNewCustomer({...newCustomer, project: value, section: '', flat: ''})}
+                  items={projects.map(project => ({
+                    label: project.name,
+                    value: project._id,
+                  }))}
                   value={newCustomer.project}
+                  disabled={loadingProjects}
                   placeholder={{
-                    label: 'Choose a project...',
+                    label: loadingProjects 
+                      ? 'Loading projects...' 
+                      : projects.length === 0 
+                      ? 'No projects available' 
+                      : 'Choose a project...',
                     value: '',
                     color: '#9CA3AF',
                   }}
@@ -824,19 +858,37 @@ export default function AdminDashboard() {
                 />
                 <Ionicons name="chevron-down" size={20} color="#6B7280" style={styles.modalChevron} />
               </View>
+              {loadingProjects && (
+                <Text style={styles.helperText}>Loading projects...</Text>
+              )}
             </View>
 
-            {/* Flat Selection */}
+            {/* Project Section Selection */}
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Select Flat *</Text>
-              <View style={styles.modalPickerWrapper}>
+              <Text style={styles.inputLabel}>Select Project Section *</Text>
+              <View style={[styles.modalPickerWrapper, (!newCustomer.project || loadingSections) && styles.pickerDisabled]}>
                 <RNPickerSelect
-                  onValueChange={(value) => setNewCustomer({...newCustomer, flat: value})}
-                  items={getAvailableFlats()}
-                  value={newCustomer.flat}
-                  disabled={!newCustomer.project}
+                  onValueChange={(value) => {
+                    console.log('🎯 Section selected:', value);
+                    setNewCustomer({...newCustomer, section: value, flat: ''});
+                  }}
+                  items={sections.map(section => {
+                    console.log('🏗️ Rendering section option:', section);
+                    return {
+                      label: `${section.name} (${section.type})`,
+                      value: section._id,
+                    };
+                  })}
+                  value={newCustomer.section}
+                  disabled={!newCustomer.project || loadingSections}
                   placeholder={{
-                    label: newCustomer.project ? 'Choose a flat...' : 'Select project first',
+                    label: !newCustomer.project 
+                      ? 'Select project first' 
+                      : loadingSections 
+                      ? 'Loading sections...' 
+                      : sections.length === 0
+                      ? 'No sections available'
+                      : 'Choose a project section...',
                     value: '',
                     color: '#9CA3AF',
                   }}
@@ -852,7 +904,129 @@ export default function AdminDashboard() {
               {!newCustomer.project && (
                 <Text style={styles.helperText}>Please select a project first</Text>
               )}
+              {loadingSections && (
+                <Text style={styles.helperText}>Loading sections...</Text>
+              )}
             </View>
+
+            {/* Flat Selection */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Select Flat *</Text>
+              <View style={[styles.modalPickerWrapper, (!newCustomer.section || loadingFlats) && styles.pickerDisabled]}>
+                <RNPickerSelect
+                  onValueChange={(value) => setNewCustomer({...newCustomer, flat: value})}
+                  items={flats.map(flat => ({
+                    label: `${flat.unitNumber} (${flat.type} - ${flat.area} sq ft)`,
+                    value: flat._id,
+                  }))}
+                  value={newCustomer.flat}
+                  disabled={!newCustomer.section || loadingFlats}
+                  placeholder={{
+                    label: !newCustomer.section 
+                      ? 'Select project section first' 
+                      : loadingFlats 
+                      ? 'Loading flats...' 
+                      : flats.length === 0 
+                      ? 'No available flats' 
+                      : 'Choose a flat...',
+                    value: '',
+                    color: '#9CA3AF',
+                  }}
+                  style={{
+                    inputIOS: styles.modalPickerInput,
+                    inputAndroid: styles.modalPickerInput,
+                    placeholder: { color: '#9CA3AF' },
+                  }}
+                  useNativeAndroidPickerStyle={false}
+                />
+                <Ionicons name="chevron-down" size={20} color="#6B7280" style={styles.modalChevron} />
+              </View>
+              {!newCustomer.section && (
+                <Text style={styles.helperText}>Please select a project section first</Text>
+              )}
+              {loadingFlats && (
+                <Text style={styles.helperText}>Loading flats...</Text>
+              )}
+            </View>
+
+            {/* Price */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Flat Price *</Text>
+              <TextInput
+                style={styles.textInput}
+                value={newCustomer.price}
+                onChangeText={(text) => setNewCustomer({...newCustomer, price: text})}
+                placeholder="Enter flat price (₹)"
+                placeholderTextColor="#9CA3AF"
+                keyboardType="numeric"
+              />
+            </View>
+
+            {/* Discount Price */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Discount Price (Optional)</Text>
+              <TextInput
+                style={styles.textInput}
+                value={newCustomer.discountPrice}
+                onChangeText={(text) => setNewCustomer({...newCustomer, discountPrice: text})}
+                placeholder="Enter discount price (₹)"
+                placeholderTextColor="#9CA3AF"
+                keyboardType="numeric"
+              />
+              <Text style={styles.helperText}>Leave empty if no discount applies</Text>
+            </View>
+
+            {/* Final Price Display */}
+            {(newCustomer.price.trim() && !isNaN(Number(newCustomer.price)) && Number(newCustomer.price) > 0) && (
+              <View style={styles.finalPriceContainer}>
+                <View style={styles.finalPriceHeader}>
+                  <Ionicons name="calculator-outline" size={20} color="#10B981" />
+                  <Text style={styles.finalPriceTitle}>Price Summary</Text>
+                </View>
+                
+                <View style={styles.priceBreakdown}>
+                  <View style={styles.priceRow}>
+                    <Text style={styles.priceRowLabel}>Original Price:</Text>
+                    <Text style={styles.originalPriceText}>₹{Number(newCustomer.price).toLocaleString('en-IN')}</Text>
+                  </View>
+                  
+                  {newCustomer.discountPrice.trim() && !isNaN(Number(newCustomer.discountPrice)) && Number(newCustomer.discountPrice) > 0 && (
+                    <>
+                      <View style={styles.priceRow}>
+                        <Text style={styles.priceRowLabel}>Discount Price:</Text>
+                        <Text style={styles.discountPriceText}>₹{Number(newCustomer.discountPrice).toLocaleString('en-IN')}</Text>
+                      </View>
+                      
+                      {Number(newCustomer.discountPrice) < Number(newCustomer.price) && (
+                        <View style={styles.priceRow}>
+                          <Text style={styles.priceRowLabel}>You Save:</Text>
+                          <Text style={styles.savingsText}>
+                            ₹{(Number(newCustomer.price) - Number(newCustomer.discountPrice)).toLocaleString('en-IN')}
+                          </Text>
+                        </View>
+                      )}
+                    </>
+                  )}
+                  
+                  <View style={styles.finalPriceRow}>
+                    <Text style={styles.finalPriceLabel}>Final Amount:</Text>
+                    <Text style={styles.finalPriceAmount}>
+                      ₹{(() => {
+                        const originalPrice = Number(newCustomer.price);
+                        const discountPrice = newCustomer.discountPrice.trim() && !isNaN(Number(newCustomer.discountPrice)) 
+                          ? Number(newCustomer.discountPrice) 
+                          : 0;
+                        
+                        if (discountPrice > 0 && discountPrice < originalPrice) {
+                          return discountPrice.toLocaleString('en-IN');
+                        }
+                        return originalPrice.toLocaleString('en-IN');
+                      })()}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
 
             {/* Action Buttons */}
             <View style={styles.modalActions}>
@@ -910,6 +1084,7 @@ const styles = StyleSheet.create({
   addButtonContainer: {
     paddingHorizontal: 24,
     paddingBottom: 20,
+    paddingTop: 8,
   },
   addCustomerButton: {
     borderRadius: 12,
@@ -1113,6 +1288,10 @@ const styles = StyleSheet.create({
     right: 16,
     top: 17,
   },
+  pickerDisabled: {
+    opacity: 0.6,
+    backgroundColor: '#F9FAFB',
+  },
   helperText: {
     fontSize: 12,
     color: '#6B7280',
@@ -1280,5 +1459,72 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#166534',
     fontWeight: '500',
+  },
+  // Final Price Display Styles
+  finalPriceContainer: {
+    backgroundColor: '#F0FDF4',
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+  },
+  finalPriceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  finalPriceTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#10B981',
+  },
+  priceBreakdown: {
+    gap: 8,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  priceRowLabel: {
+    fontSize: 14,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+  originalPriceText: {
+    fontSize: 14,
+    color: '#6B7280',
+    textDecorationLine: 'line-through',
+  },
+  discountPriceText: {
+    fontSize: 14,
+    color: '#10B981',
+    fontWeight: '600',
+  },
+  savingsText: {
+    fontSize: 14,
+    color: '#EF4444',
+    fontWeight: '600',
+  },
+  finalPriceRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#BBF7D0',
+  },
+  finalPriceLabel: {
+    fontSize: 16,
+    color: '#1F2937',
+    fontWeight: 'bold',
+  },
+  finalPriceAmount: {
+    fontSize: 18,
+    color: '#10B981',
+    fontWeight: 'bold',
   },
 });
