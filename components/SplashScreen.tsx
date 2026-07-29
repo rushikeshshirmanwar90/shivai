@@ -17,7 +17,7 @@ export default function SplashScreen() {
 
   return (
     <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF']}
+      colors={['#F8FAFC', '#F8FAFC']}
       style={styles.container}
     >
       {/* Logo Section */}
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   },
   yearText: {
     fontSize: 18,
-    color: '#3B82F6',
+    color: '#1E3A5F',
     fontWeight: '600',
     textAlign: 'center',
   },

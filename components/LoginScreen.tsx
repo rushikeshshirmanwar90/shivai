@@ -1,334 +1,542 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
-    Alert,
-    Dimensions,
+    Image,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
     StyleSheet,
     Text,
-    TextInput,
     TouchableOpacity,
     View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { toast } from 'sonner-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from '@/contexts/AuthContext';
+import { sendOtp, addPassword, login as adminLoginApi, getUser } from '@/functions/login';
+import { generateOTP } from '@/lib/functions';
+import { authenticatedFetch } from '@/lib/api';
+import { colors, radius, spacing, typography } from '@/constants/design';
+import Button from '@/components/ui/Button';
+import Input from '@/components/ui/Input';
 
-const { width, height } = Dimensions.get('window');
+// email → (has password)  → password → login
+// email → (no password)   → OTP → set-password → login
+// forgot password         → OTP → reset → login
+type Step = 'email' | 'password' | 'otp' | 'new-password';
 
 export default function LoginScreen() {
+  const { checkAuthStatus } = useAuth();
+
+  const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [generatedOTP, setGeneratedOTP] = useState(0);
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [isForgot, setIsForgot] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = () => {
-    if (!email.trim() || !password.trim()) {
-      Alert.alert('Error', 'Please fill in all fields');
-      return;
+  // Role detected from /api/findUser
+  const [userType, setUserType] = useState('');
+  const isCustomer = userType === 'customer';
+
+  // ── Login handlers per role ─────────────────────────────────────────────────
+  const customerLoginAndNavigate = async (pwd: string) => {
+    const res = await authenticatedFetch('api/customer/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password: pwd }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.data) {
+      throw new Error(data.message || 'Invalid email or password.');
     }
+    const d = data.data;
+    const userData = {
+      _id: d.customerId || d._id,
+      email: d.email,
+      firstName: d.name?.split(' ')[0] || d.firstName || '',
+      lastName: d.name?.split(' ').slice(1).join(' ') || d.lastName || '',
+      name: d.name || '',
+      // Persist the mobile number so the home screen can attach it to the
+      // customer's contacts sync.
+      mobileNumber: d.mobileNumber || d.customerMobile || '',
+      userType: 'customer',
+      clientId: d.clientId || d.customerId,
+    };
+    await AsyncStorage.multiRemove(['user', 'userType', 'token', 'loginTimestamp']);
+    await AsyncStorage.setItem('loginTimestamp', Date.now().toString());
+    await AsyncStorage.setItem('user', JSON.stringify(userData));
+    await AsyncStorage.setItem('userType', 'customer');
+    if (d.token) await AsyncStorage.setItem('auth_token', d.token);
 
-    // Basic email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      Alert.alert('Error', 'Please enter a valid email address');
-      return;
-    }
-
-    setIsLoading(true);
-    
-    // Simulate login process
-    setTimeout(() => {
-      setIsLoading(false);
-      Alert.alert(
-        'Login Successful!',
-        'Welcome back! You can now access your booking details.',
-        [
-          {
-            text: 'Continue',
-            onPress: () => router.push('/home'),
-          },
-        ]
-      );
-    }, 1500);
+    await checkAuthStatus();
+    router.replace('/home');
+    // Contacts are synced from the home screen on first open (see home.tsx),
+    // which covers both a fresh login and reopening with a saved session.
   };
 
-  const handleBack = () => {
-    router.back();
+  const adminLoginAndNavigate = async (pwd: string) => {
+    const result = await adminLoginApi(email.trim().toLowerCase(), pwd);
+    if (!result.success) {
+      throw new Error(result.error || 'Invalid email or password.');
+    }
+
+    const userData = await getUser(email.trim().toLowerCase(), userType);
+    if (!userData || !userData._id) {
+      throw new Error('Failed to retrieve user data.');
+    }
+    if (typeof userData._id === 'object') userData._id = (userData._id as any).toString();
+    if (userData.clientId && typeof userData.clientId === 'object') {
+      userData.clientId = (userData.clientId as any).toString();
+    }
+    userData.userType = userType;
+
+    await AsyncStorage.multiRemove(['user', 'userType', 'token', 'refreshToken', 'loginTimestamp']);
+    await AsyncStorage.setItem('loginTimestamp', Date.now().toString());
+    await AsyncStorage.setItem('user', JSON.stringify(userData));
+    await AsyncStorage.setItem('userType', userType);
+    if (result.token) await AsyncStorage.setItem('auth_token', result.token);
+
+    await checkAuthStatus();
+    router.replace('/admin-dashboard');
+  };
+
+  const loginAndNavigate = (pwd: string) =>
+    isCustomer ? customerLoginAndNavigate(pwd) : adminLoginAndNavigate(pwd);
+
+  const sendOtpToEmail = async () => {
+    const OTP = generateOTP();
+    setGeneratedOTP(OTP);
+    const sent = await sendOtp(email.trim().toLowerCase(), OTP);
+    if (sent) {
+      toast.success('OTP sent to your email');
+      setStep('otp');
+    } else {
+      toast.error('Failed to send OTP. Please try again.');
+    }
+  };
+
+  // ── STEP 1: Email → detect role + password status ──────────────────────────
+  const handleCheckEmail = async () => {
+    if (!email.trim() || !email.includes('@')) {
+      toast.error('Please enter a valid email address');
+      return;
+    }
+    setLoading(true);
+    try {
+      // /api/findUser → 200 = has password, 201 = no password, 404 = no account
+      const res = await authenticatedFetch('api/findUser', {
+        method: 'POST',
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+
+      if (res.status === 404) {
+        toast.error('No account found with this email');
+        return;
+      }
+
+      const data = await res.json();
+      const detectedType = data?.isUser?.userType || '';
+      setUserType(detectedType);
+      setIsForgot(false);
+
+      if (res.status === 200) {
+        setStep('password');
+      } else {
+        // 201 — account exists but no password set
+        await sendOtpToEmail();
+      }
+    } catch {
+      toast.error('Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── STEP 2: Login with existing password ────────────────────────────────────
+  const handleLogin = async () => {
+    if (!password.trim()) {
+      toast.error('Please enter your password');
+      return;
+    }
+    setLoading(true);
+    try {
+      await loginAndNavigate(password);
+    } catch (err: any) {
+      toast.error(err.message || 'Login failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Forgot password ─────────────────────────────────────────────────────────
+  const handleForgotPassword = async () => {
+    setLoading(true);
+    try {
+      setIsForgot(true);
+      await sendOtpToEmail();
+    } catch {
+      toast.error('Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── STEP 3: Verify OTP ──────────────────────────────────────────────────────
+  const handleVerifyOTP = () => {
+    if (!otp.trim() || otp.length !== 6) {
+      toast.error('Please enter the 6-digit OTP');
+      return;
+    }
+    if (Number(otp) === generatedOTP) {
+      toast.success('OTP verified!');
+      setStep('new-password');
+    } else {
+      toast.error('Invalid OTP. Please try again.');
+    }
+  };
+
+  const handleResendOTP = async () => {
+    setLoading(true);
+    try {
+      setOtp('');
+      await sendOtpToEmail();
+    } catch {
+      toast.error('Failed to resend OTP');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── STEP 4: Set new password → login ────────────────────────────────────────
+  const handleSetNewPassword = async () => {
+    if (!newPassword.trim() || newPassword.length < 8) { toast.error('Password must be at least 8 characters'); return; }
+    if (!/[A-Z]/.test(newPassword)) { toast.error('Must contain an uppercase letter'); return; }
+    if (!/[a-z]/.test(newPassword)) { toast.error('Must contain a lowercase letter'); return; }
+    if (!/\d/.test(newPassword)) { toast.error('Must contain a number'); return; }
+    if (!/[@$!%*?&]/.test(newPassword)) { toast.error('Must contain a special character (@$!%*?&)'); return; }
+
+    setLoading(true);
+    try {
+      // Customers map to the "users" model in the password endpoint
+      const pwdUserType = isCustomer ? 'users' : (userType || 'users');
+      const res = await addPassword(email.trim().toLowerCase(), newPassword, pwdUserType);
+      if (!res.success) throw new Error(res.error || 'Failed to set password');
+
+      toast.success(isForgot ? 'Password reset!' : 'Password set!');
+      await loginAndNavigate(newPassword);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to set password. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Render helpers ──────────────────────────────────────────────────────────
+  const roleLabel = !userType ? '' : isCustomer ? 'Customer' : 'Admin';
+
+  const stepLabel =
+    step === 'email'        ? 'Enter your email to continue' :
+    step === 'password'     ? `Enter your ${roleLabel.toLowerCase()} password` :
+    step === 'otp'          ? 'Verify your email with OTP' :
+    isForgot                ? 'Reset your password' : 'Create your password';
+
+  const steps: Step[] = step === 'password'
+    ? ['email', 'password']
+    : ['email', 'otp', 'new-password'];
+  const currentIdx = steps.indexOf(step);
+
+  const resetToEmail = () => {
+    setStep('email');
+    setPassword('');
+    setNewPassword('');
+    setOtp('');
+    setIsForgot(false);
   };
 
   return (
-    <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF']}
-      style={styles.container}
-    >
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.keyboardView}
+    <SafeAreaView style={styles.container}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.keyboardView}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
+            <Ionicons name="chevron-back" size={24} color={colors.text} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Sign In</Text>
+          <View style={styles.placeholder} />
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          <ScrollView 
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* Header with Back Button */}
-            <View style={styles.header}>
-              <TouchableOpacity style={styles.backButton} onPress={handleBack}>
-                <Ionicons name="arrow-back" size={24} color="#1F2937" />
-              </TouchableOpacity>
-              <Text style={styles.headerTitle}>Customer Portal</Text>
-              <View style={styles.placeholder} />
+          {/* Logo */}
+          <View style={styles.logoSection}>
+            <View style={styles.logoContainer}>
+              <Image source={require('@/assets/logo.png')} style={styles.logoImage} resizeMode="contain" />
             </View>
+          </View>
 
-            {/* Login Title */}
-            <View style={styles.titleContainer}>
-              <View style={styles.userBadge}>
-                <Ionicons name="person-outline" size={24} color="#14B8A6" />
-                <Text style={styles.userText}>CUSTOMER ACCESS</Text>
-              </View>
-              <Text style={styles.loginTitle}>Customer Login</Text>
-              <Text style={styles.loginSubtitle}>Access your booking details</Text>
+          {/* Title */}
+          <View style={styles.titleContainer}>
+            <View style={styles.badge}>
+              <Ionicons name="lock-closed-outline" size={14} color={colors.textSecondary} />
+              <Text style={styles.badgeText}>
+                {roleLabel ? `${roleLabel.toUpperCase()} LOGIN` : 'SECURE LOGIN'}
+              </Text>
             </View>
+            <Text style={styles.loginTitle}>Welcome to Shivai</Text>
+            <Text style={styles.loginSubtitle}>{stepLabel}</Text>
+          </View>
 
-            {/* Input Fields */}
-            <View style={styles.inputContainer}>
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Email Address</Text>
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="mail-outline" size={20} color="#6B7280" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.textInput}
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="Enter your email address"
-                    placeholderTextColor="#9CA3AF"
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                  />
-                </View>
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Password</Text>
-                <View style={styles.inputWrapper}>
-                  <Ionicons name="lock-closed-outline" size={20} color="#6B7280" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.textInput}
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Enter your password"
-                    placeholderTextColor="#9CA3AF"
-                    secureTextEntry={!showPassword}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                  />
-                  <TouchableOpacity 
-                    onPress={() => setShowPassword(!showPassword)}
-                    style={styles.eyeIcon}
-                  >
-                    <Ionicons 
-                      name={showPassword ? "eye-outline" : "eye-off-outline"} 
-                      size={20} 
-                      color="#6B7280" 
-                    />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Login Button */}
-              <TouchableOpacity 
-                style={[styles.loginButton, isLoading && styles.loginButtonDisabled]} 
-                onPress={handleLogin}
-                disabled={isLoading}
-              >
-                <LinearGradient
-                  colors={isLoading ? ['#6B7280', '#4B5563'] : ['#14B8A6', '#2DD4BF']}
-                  style={styles.loginButtonGradient}
-                >
-                  {isLoading ? (
-                    <Text style={styles.loginButtonText}>Logging in...</Text>
-                  ) : (
-                    <>
-                      <Ionicons name="log-in-outline" size={20} color="white" />
-                      <Text style={styles.loginButtonText}>CUSTOMER LOGIN</Text>
-                    </>
+          {/* Step indicator */}
+          <View style={styles.stepIndicator}>
+            {steps.map((s, idx) => {
+              const isDone = idx < currentIdx;
+              const isActive = s === step;
+              return (
+                <View key={s} style={styles.stepItem}>
+                  <View style={[styles.stepDot, isActive && styles.stepDotActive, isDone && styles.stepDotDone]}>
+                    {isDone
+                      ? <Ionicons name="checkmark" size={12} color={colors.textInverse} />
+                      : <Text style={[styles.stepDotText, isActive && { color: colors.textInverse }]}>{idx + 1}</Text>
+                    }
+                  </View>
+                  {idx < steps.length - 1 && (
+                    <View style={[styles.stepLine, isDone && styles.stepLineDone]} />
                   )}
-                </LinearGradient>
-              </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
 
-              {/* Forgot Password */}
-              <View style={styles.forgotPasswordContainer}>
-                <TouchableOpacity style={styles.forgotPasswordButton}>
-                  <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+          {/* ── STEP: EMAIL ── */}
+          {step === 'email' && (
+            <View>
+              <Input
+                label="Email Address"
+                icon="mail-outline"
+                value={email}
+                onChangeText={setEmail}
+                placeholder="Enter your email"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+              />
+              <Button title="Continue" icon="arrow-forward" iconPosition="right" loading={loading} onPress={handleCheckEmail} />
+            </View>
+          )}
+
+          {/* ── STEP: PASSWORD ── */}
+          {step === 'password' && (
+            <View>
+              <View style={styles.emailDisplay}>
+                <Ionicons name="mail-outline" size={16} color={colors.textSecondary} />
+                <Text style={styles.emailDisplayText}>{email}</Text>
+                <TouchableOpacity onPress={resetToEmail}>
+                  <Text style={styles.changeText}>Change</Text>
                 </TouchableOpacity>
               </View>
+
+              <Input
+                label="Password"
+                icon="lock-closed-outline"
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Enter your password"
+                secureTextEntry
+                secureToggle
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Button title="Login" icon="log-in-outline" loading={loading} onPress={handleLogin} />
+              <TouchableOpacity style={styles.secondaryButton} onPress={handleForgotPassword} disabled={loading}>
+                <Text style={styles.secondaryButtonText}>Forgot Password?</Text>
+              </TouchableOpacity>
             </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </LinearGradient>
+          )}
+
+          {/* ── STEP: OTP ── */}
+          {step === 'otp' && (
+            <View>
+              <View style={styles.infoBox}>
+                <Ionicons name="mail-outline" size={16} color={colors.textSecondary} />
+                <Text style={styles.infoText}>OTP sent to {email}</Text>
+              </View>
+
+              <Input
+                label="6-Digit OTP"
+                icon="key-outline"
+                value={otp}
+                onChangeText={setOtp}
+                placeholder="Enter 6-digit OTP"
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+              <Button title="Verify OTP" icon="checkmark-circle-outline" loading={loading} onPress={handleVerifyOTP} />
+              <TouchableOpacity style={styles.secondaryButton} onPress={handleResendOTP} disabled={loading}>
+                <Text style={styles.secondaryButtonText}>{loading ? 'Sending…' : 'Resend OTP'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.secondaryButton} onPress={resetToEmail}>
+                <Text style={[styles.secondaryButtonText, { color: colors.textMuted }]}>Back to Email</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* ── STEP: NEW PASSWORD ── */}
+          {step === 'new-password' && (
+            <View>
+              <View style={styles.hintBox}>
+                <Ionicons name="information-circle-outline" size={16} color={colors.textSecondary} />
+                <Text style={styles.hintText}>
+                  Create a strong password: 8+ chars, uppercase, lowercase, number & special char (@$!%*?&).
+                </Text>
+              </View>
+
+              <Input
+                label={isForgot ? 'New Password' : 'Set Password'}
+                icon="lock-closed-outline"
+                value={newPassword}
+                onChangeText={setNewPassword}
+                placeholder="Create a strong password"
+                secureTextEntry
+                secureToggle
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Button
+                title={isForgot ? 'Reset & Login' : 'Set Password & Login'}
+                icon="shield-checkmark-outline"
+                loading={loading}
+                onPress={handleSetNewPassword}
+              />
+              <TouchableOpacity style={styles.secondaryButton} onPress={resetToEmail}>
+                <Text style={[styles.secondaryButtonText, { color: colors.textMuted }]}>Back to Email</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>Shivai Construction Management</Text>
+            <Text style={styles.privacyLink} onPress={() => router.push('/privacy-policy')}>
+              Privacy Policy
+            </Text>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingBottom: 40,
-  },
+  container: { flex: 1, backgroundColor: colors.background },
+  keyboardView: { flex: 1 },
+  scrollContent: { flexGrow: 1, paddingHorizontal: spacing['2xl'], paddingBottom: spacing['4xl'] },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 20,
-    paddingBottom: 20,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'white',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1F2937',
-  },
-  placeholder: {
-    width: 44,
-  },
-  titleContainer: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    paddingTop: 60,
-  },
-  userBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(20, 184, 166, 0.1)',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 25,
+  backButton: { width: 36, height: 36, justifyContent: 'center', alignItems: 'flex-start' },
+  headerTitle: { fontSize: typography.h3, fontWeight: typography.weightSemibold, color: colors.text },
+  placeholder: { width: 36 },
+  logoSection: { alignItems: 'center', paddingTop: spacing['2xl'], paddingBottom: spacing.md },
+  logoContainer: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(20, 184, 166, 0.3)',
-    marginBottom: 20,
+    borderColor: colors.border,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing['2xl'],
   },
-  userText: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#14B8A6',
-    marginLeft: 8,
-    letterSpacing: 1,
-  },
-  loginTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  loginSubtitle: {
-    fontSize: 16,
-    color: '#6B7280',
-    textAlign: 'center',
-  },
-  inputContainer: {
-    paddingVertical: 20,
-  },
-  inputGroup: {
-    marginBottom: 20,
-  },
-  inputLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#1F2937',
-    marginBottom: 12,
-  },
-  inputWrapper: {
+  logoImage: { width: 180, height: 60 },
+  titleContainer: { alignItems: 'center', paddingVertical: spacing.lg },
+  badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'white',
-    borderRadius: 12,
+    backgroundColor: colors.surfaceAlt,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.full,
+    marginBottom: spacing.md,
+  },
+  badgeText: {
+    fontSize: typography.small,
+    fontWeight: typography.weightSemibold,
+    color: colors.textSecondary,
+    marginLeft: spacing.xs,
+    letterSpacing: 0.8,
+  },
+  loginTitle: { fontSize: typography.h1, fontWeight: typography.weightBold, color: colors.text, textAlign: 'center', marginBottom: spacing.xs },
+  loginSubtitle: { fontSize: typography.body, color: colors.textSecondary, textAlign: 'center' },
+  stepIndicator: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: spacing['2xl'] },
+  stepItem: { flexDirection: 'row', alignItems: 'center' },
+  stepDot: { width: 26, height: 26, borderRadius: radius.full, backgroundColor: colors.surfaceAlt, borderWidth: 1, borderColor: colors.border, justifyContent: 'center', alignItems: 'center' },
+  stepDotActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  stepDotDone: { backgroundColor: colors.success, borderColor: colors.success },
+  stepDotText: { fontSize: typography.small, fontWeight: typography.weightBold, color: colors.textMuted },
+  stepLine: { width: 36, height: 2, backgroundColor: colors.border, marginHorizontal: spacing.xs },
+  stepLineDone: { backgroundColor: colors.success },
+  emailDisplay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    borderColor: colors.border,
   },
-  inputIcon: {
-    marginRight: 12,
-  },
-  textInput: {
-    flex: 1,
-    fontSize: 16,
-    color: '#1F2937',
-    backgroundColor: 'transparent',
-  },
-  eyeIcon: {
-    padding: 4,
-  },
-  loginButton: {
-    marginTop: 32,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 12,
-  },
-  loginButtonDisabled: {
-    opacity: 0.7,
-  },
-  loginButtonGradient: {
+  emailDisplayText: { flex: 1, fontSize: typography.body, color: colors.text, fontWeight: typography.weightMedium },
+  changeText: { fontSize: typography.caption, color: colors.accent, fontWeight: typography.weightSemibold },
+  secondaryButton: { alignItems: 'center', marginTop: spacing.lg, paddingVertical: spacing.sm },
+  secondaryButtonText: { fontSize: typography.body, color: colors.accent, fontWeight: typography.weightSemibold },
+  infoBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 18,
-    paddingHorizontal: 30,
-    borderRadius: 16,
-    gap: 10,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  loginButtonText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-    letterSpacing: 1,
+  infoText: { flex: 1, fontSize: typography.body, color: colors.textSecondary, fontWeight: typography.weightMedium },
+  hintBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  forgotPasswordContainer: {
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  forgotPasswordButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-  },
-  forgotPasswordText: {
-    fontSize: 14,
-    color: '#14B8A6',
-    fontWeight: '500',
+  hintText: { flex: 1, fontSize: typography.caption, color: colors.textSecondary, lineHeight: 18 },
+  footer: { alignItems: 'center', paddingTop: spacing['3xl'] },
+  footerText: { fontSize: typography.small, color: colors.textMuted, textAlign: 'center' },
+  privacyLink: {
+    fontSize: typography.caption,
+    color: colors.accent,
+    fontWeight: typography.weightMedium,
+    marginTop: spacing.sm,
+    textDecorationLine: 'underline',
   },
 });

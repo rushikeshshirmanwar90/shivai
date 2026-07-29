@@ -1,282 +1,170 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import React from 'react';
 import {
-    Dimensions,
+    ActivityIndicator,
     Image,
     ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/contexts/AuthContext';
+import { colors, radius, spacing, typography } from '@/constants/design';
+import Button from '@/components/ui/Button';
 
-const { width, height } = Dimensions.get('window');
+const FEATURES = [
+  { icon: 'home-outline' as const, label: 'Quality Homes' },
+  { icon: 'shield-checkmark-outline' as const, label: 'Trusted Service' },
+  { icon: 'time-outline' as const, label: '25+ Years' },
+];
 
 export default function Index() {
-  const handleAdminLogin = () => {
-    router.push('/admin-login');
-  };
+  const { isAuthenticated, isLoading, user } = useAuth();
 
-  const handleUserLogin = () => {
-    router.push('/login');
-  };
+  // While the persisted session is being restored, show a spinner instead of
+  // flashing the landing page.
+  if (isLoading) {
+    return (
+      <SafeAreaView style={[styles.container, styles.center]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </SafeAreaView>
+    );
+  }
+
+  // Already logged in → go straight to the role's home, skipping the landing.
+  // The user stays here on every app launch until they explicitly log out.
+  if (isAuthenticated) {
+    const destination = user?.userType === 'customer' ? '/home' : '/admin-dashboard';
+    return <Redirect href={destination} />;
+  }
 
   return (
-    <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF', '#FFFFFF']} // Light blue to white gradient
-      style={styles.container}
-    >
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-        >
-          {/* Logo Section */}
-          <View style={styles.logoSection}>
-            <View style={styles.logoContainer}>
-              <Image 
-                source={require('@/assets/logo.png')} 
-                style={styles.logoImage}
-                resizeMode="contain"
-              />
-            </View>
-            
-            {/* Welcome Text */}
-            <View style={styles.welcomeContainer}>
-              <Text style={styles.welcomeTitle}>Welcome to</Text>
-              <Text style={styles.companyName}>SHIVAI Construction</Text>
-              <Text style={styles.tagline}>Building Dreams Since 1999</Text>
-            </View>
+    <SafeAreaView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* Brand */}
+        <View style={styles.brand}>
+          <View style={styles.logoCard}>
+            <Image source={require('@/assets/logo.png')} style={styles.logo} resizeMode="contain" />
           </View>
+          <Text style={styles.welcome}>Welcome to</Text>
+          <Text style={styles.company}>SHIVAI Construction</Text>
+          <Text style={styles.tagline}>Building Dreams Since 1999</Text>
+        </View>
 
-          {/* Login Options */}
-          <View style={styles.loginOptionsContainer}>
-            <Text style={styles.selectText}>Choose Your Access</Text>
-            
-            {/* Admin Login Button */}
-            <TouchableOpacity style={styles.loginButton} onPress={handleAdminLogin}>
-              <LinearGradient
-                colors={['#EC4899', '#F472B6']} // Pink gradient like Xsite
-                style={styles.loginButtonGradient}
-              >
-                <View style={styles.loginButtonContent}>
-                  <View style={styles.iconContainer}>
-                    <Ionicons name="shield-checkmark-outline" size={32} color="white" />
-                  </View>
-                  <View style={styles.loginButtonTextContainer}>
-                    <Text style={styles.loginButtonTitle}>Admin Portal</Text>
-                    <Text style={styles.loginButtonSubtitle}>Management Dashboard</Text>
-                  </View>
-                  <Ionicons name="arrow-forward" size={24} color="white" />
-                </View>
-              </LinearGradient>
-            </TouchableOpacity>
+        {/* Register CTA + login link */}
+        <View style={styles.ctaSection}>
+          <Button
+            title="Register"
+            icon="person-add-outline"
+            size="lg"
+            onPress={() => router.push('/register')}
+          />
+          <TouchableOpacity
+            style={styles.loginLink}
+            onPress={() => router.push('/login')}
+            hitSlop={8}
+          >
+            <Text style={styles.loginLinkText}>
+              Already have an account? <Text style={styles.loginLinkStrong}>Login here</Text>
+            </Text>
+          </TouchableOpacity>
+        </View>
 
-            {/* User Login Button */}
-            <TouchableOpacity style={styles.loginButton} onPress={handleUserLogin}>
-              <LinearGradient
-                colors={['#14B8A6', '#2DD4BF']} // Teal gradient like Xsite
-                style={styles.loginButtonGradient}
-              >
-                <View style={styles.loginButtonContent}>
-                  <View style={styles.iconContainer}>
-                    <Ionicons name="person-outline" size={32} color="white" />
-                  </View>
-                  <View style={styles.loginButtonTextContainer}>
-                    <Text style={styles.loginButtonTitle}>Customer Portal</Text>
-                    <Text style={styles.loginButtonSubtitle}>Your Booking Access</Text>
-                  </View>
-                  <Ionicons name="arrow-forward" size={24} color="white" />
-                </View>
-              </LinearGradient>
-            </TouchableOpacity>
-          </View>
-
-          {/* Features Section */}
-          <View style={styles.featuresSection}>
-            <View style={styles.featureItem}>
-              <View style={[styles.featureIcon, { backgroundColor: '#FDF2F8' }]}>
-                <Ionicons name="home-outline" size={24} color="#EC4899" />
+        {/* Features */}
+        <View style={styles.features}>
+          {FEATURES.map(f => (
+            <View key={f.label} style={styles.feature}>
+              <View style={styles.featureIcon}>
+                <Ionicons name={f.icon} size={22} color={colors.primary} />
               </View>
-              <Text style={styles.featureText}>Quality Homes</Text>
+              <Text style={styles.featureText}>{f.label}</Text>
             </View>
-            <View style={styles.featureItem}>
-              <View style={[styles.featureIcon, { backgroundColor: '#F0FDFA' }]}>
-                <Ionicons name="shield-checkmark-outline" size={24} color="#14B8A6" />
-              </View>
-              <Text style={styles.featureText}>Trusted Service</Text>
-            </View>
-            <View style={styles.featureItem}>
-              <View style={[styles.featureIcon, { backgroundColor: '#F0FDF4' }]}>
-                <Ionicons name="time-outline" size={24} color="#22C55E" />
-              </View>
-              <Text style={styles.featureText}>25+ Years</Text>
-            </View>
-          </View>
+          ))}
+        </View>
 
-          {/* Footer */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Quality • Trust • Commitment</Text>
-            <Text style={styles.footerSubtext}>Your Dream Home Awaits</Text>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
-    </LinearGradient>
+        {/* Footer */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Quality • Trust • Commitment</Text>
+          <Text style={styles.footerSub}>Your Dream Home Awaits</Text>
+          <Text style={styles.privacyLink} onPress={() => router.push('/privacy-policy')}>
+            Privacy Policy
+          </Text>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: colors.background },
+  center: { justifyContent: 'center', alignItems: 'center' },
+  scrollContent: { flexGrow: 1, paddingHorizontal: spacing['2xl'], paddingBottom: spacing['4xl'] },
+
+  brand: { alignItems: 'center', paddingTop: spacing['4xl'], paddingBottom: spacing['3xl'] },
+  logoCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing['2xl'],
+    paddingHorizontal: spacing['3xl'],
+    marginBottom: spacing['2xl'],
   },
-  safeArea: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingBottom: 40,
-  },
-  logoSection: {
-    alignItems: 'center',
-    paddingTop: 60,
-    paddingBottom: 40,
-  },
-  logoContainer: {
-    marginBottom: 32,
-    alignItems: 'center',
-    backgroundColor: 'white',
-    borderRadius: 20,
-    paddingVertical: 24,
-    paddingHorizontal: 32,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  logoImage: {
-    width: width * 0.75,
-    height: 100,
-  },
-  welcomeContainer: {
-    alignItems: 'center',
-  },
-  welcomeTitle: {
-    fontSize: 18,
-    color: '#6B7280',
-    fontWeight: '400',
-    marginBottom: 8,
-  },
-  companyName: {
-    fontSize: 26,
-    color: '#1F2937',
-    fontWeight: 'bold',
+  logo: { width: 220, height: 88 },
+  welcome: { fontSize: typography.body, color: colors.textSecondary, marginBottom: spacing.xs },
+  company: {
+    fontSize: typography.h1,
+    color: colors.text,
+    fontWeight: typography.weightBold,
     textAlign: 'center',
-    marginBottom: 8,
-    letterSpacing: 1,
-  },
-  tagline: {
-    fontSize: 16,
-    color: '#6B7280',
-    fontWeight: '400',
-    textAlign: 'center',
-  },
-  loginOptionsContainer: {
-    paddingVertical: 32,
-  },
-  selectText: {
-    fontSize: 22,
-    color: '#1F2937',
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 32,
     letterSpacing: 0.5,
   },
-  loginButton: {
-    marginBottom: 24,
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  loginButtonGradient: {
-    borderRadius: 20,
-    paddingVertical: 24,
-    paddingHorizontal: 24,
-  },
-  loginButtonContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  iconContainer: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 20,
-  },
-  loginButtonTextContainer: {
-    flex: 1,
-  },
-  loginButtonTitle: {
-    fontSize: 20,
-    color: 'white',
-    fontWeight: 'bold',
-    marginBottom: 6,
-  },
-  loginButtonSubtitle: {
-    fontSize: 14,
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontWeight: '400',
-  },
-  featuresSection: {
+  tagline: { fontSize: typography.body, color: colors.textSecondary, marginTop: spacing.sm },
+
+  ctaSection: { paddingVertical: spacing['2xl'] },
+  loginLink: { alignItems: 'center', marginTop: spacing.lg, paddingVertical: spacing.sm },
+  loginLinkText: { fontSize: typography.body, color: colors.textSecondary },
+  loginLinkStrong: { color: colors.accent, fontWeight: typography.weightSemibold },
+
+  features: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingVertical: 32,
-    marginTop: 20,
+    paddingVertical: spacing['2xl'],
+    marginTop: spacing.sm,
   },
-  featureItem: {
-    alignItems: 'center',
-    flex: 1,
-  },
+  feature: { alignItems: 'center', flex: 1 },
   featureIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 52,
+    height: 52,
+    borderRadius: radius.full,
+    backgroundColor: colors.surfaceAlt,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: spacing.md,
   },
   featureText: {
-    fontSize: 14,
-    color: '#4B5563',
-    fontWeight: '500',
+    fontSize: typography.caption,
+    color: colors.textSecondary,
+    fontWeight: typography.weightMedium,
     textAlign: 'center',
   },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 32,
-    paddingBottom: 20,
-  },
+
+  footer: { alignItems: 'center', paddingTop: spacing['3xl'] },
   footerText: {
-    fontSize: 16,
-    color: '#4B5563',
-    fontWeight: '500',
-    textAlign: 'center',
-    marginBottom: 8,
+    fontSize: typography.body,
+    color: colors.textSecondary,
+    fontWeight: typography.weightMedium,
+    marginBottom: spacing.xs,
   },
-  footerSubtext: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'center',
+  footerSub: { fontSize: typography.caption, color: colors.textMuted },
+  privacyLink: {
+    fontSize: typography.caption,
+    color: colors.accent,
+    fontWeight: typography.weightMedium,
+    marginTop: spacing.md,
+    textDecorationLine: 'underline',
   },
 });

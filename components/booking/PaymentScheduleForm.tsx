@@ -1,9 +1,9 @@
 import { PaymentScheduleData, RegistryFormData } from '@/app/book-flat';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import DatePickerModal from '@/components/common/DatePickerModal';
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
   Alert,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -97,8 +97,24 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
     'finishing-work': null,
     'registry': null
   });
-  const [showDatePicker, setShowDatePicker] = useState<{ [key: string]: boolean }>({});
+  // Single date-picker modal controlled by which stage is being edited
   const [currentDateField, setCurrentDateField] = useState<string | null>(null);
+
+  // Payment method per stage — defaults to the values defined in PAYMENT_STAGES,
+  // but the user can toggle each between "Self" and "Bank".
+  const [paymentMethods, setPaymentMethods] = useState<{ [key: string]: string }>(
+    PAYMENT_STAGES.reduce(
+      (acc, s) => ({ ...acc, [s.id]: s.paymentMethod }),
+      {} as { [key: string]: string }
+    )
+  );
+
+  const toggleMethod = (stageId: string) => {
+    setPaymentMethods(prev => ({
+      ...prev,
+      [stageId]: prev[stageId] === 'Self' ? 'Bank' : 'Self',
+    }));
+  };
 
   const handleInputChange = (field: keyof PaymentScheduleData, value: string | boolean) => {
     setFormData(prev => ({
@@ -107,26 +123,18 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
     }));
   };
 
-  const handleDateChange = (stageId: string, selectedDate?: Date) => {
-    if (selectedDate) {
-      setPaymentDates(prev => ({
-        ...prev,
-        [stageId]: selectedDate
-      }));
-    }
-    setShowDatePicker(prev => ({
-      ...prev,
-      [stageId]: false
-    }));
-    setCurrentDateField(null);
-  };
-
   const openDatePicker = (stageId: string) => {
     setCurrentDateField(stageId);
-    setShowDatePicker(prev => ({
-      ...prev,
-      [stageId]: true
-    }));
+  };
+
+  const handleDateConfirm = (selectedDate: Date) => {
+    if (currentDateField) {
+      setPaymentDates(prev => ({
+        ...prev,
+        [currentDateField]: selectedDate,
+      }));
+    }
+    setCurrentDateField(null);
   };
 
   const formatDate = (date: Date | null): string => {
@@ -196,6 +204,7 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
       const dataWithDates = {
         ...formData,
         paymentDates: formattedDates,
+        paymentMethods, // per-stage Self/Bank selection
         // Add customer info for notification purposes
         customerName: registryData.name,
         customerMobile: registryData.mobileNumber,
@@ -277,7 +286,10 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
                 </Text>
                 <View style={{ width: 140, paddingHorizontal: 4 }}>
                   <TouchableOpacity
-                    style={styles.datePickerButton}
+                    style={[
+                      styles.datePickerButton,
+                      paymentDates[stage.id] && styles.datePickerButtonFilled,
+                    ]}
                     onPress={() => openDatePicker(stage.id)}
                   >
                     <Text style={[
@@ -287,29 +299,29 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
                       {formatDate(paymentDates[stage.id])}
                     </Text>
                   </TouchableOpacity>
-                  
-                  {showDatePicker[stage.id] && (
-                    <DateTimePicker
-                      value={paymentDates[stage.id] || new Date()}
-                      mode="date"
-                      display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                      onChange={(event: any, selectedDate?: Date) => {
-                        if (event.type === 'set') {
-                          handleDateChange(stage.id, selectedDate);
-                        } else {
-                          setShowDatePicker(prev => ({
-                            ...prev,
-                            [stage.id]: false
-                          }));
-                        }
-                      }}
-                      minimumDate={new Date()}
-                    />
-                  )}
                 </View>
-                <Text style={[styles.tableCell, styles.methodCell, { width: 80 }]}>
-                  {stage.paymentMethod}
-                </Text>
+                <View style={{ width: 80, paddingHorizontal: 4, justifyContent: 'center' }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.methodToggle,
+                      paymentMethods[stage.id] === 'Bank' ? styles.methodBank : styles.methodSelf,
+                    ]}
+                    onPress={() => toggleMethod(stage.id)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[
+                      styles.methodToggleText,
+                      paymentMethods[stage.id] === 'Bank' ? styles.methodTextBank : styles.methodTextSelf,
+                    ]}>
+                      {paymentMethods[stage.id]}
+                    </Text>
+                    <Ionicons
+                      name="swap-vertical"
+                      size={11}
+                      color={paymentMethods[stage.id] === 'Bank' ? '#1D4ED8' : '#166534'}
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
             ))}
           </View>
@@ -333,7 +345,7 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
                 onChangeText={handleLoanAmountChange}
                 keyboardType="numeric"
                 placeholder="3120000"
-                placeholderTextColor="#999"
+                placeholderTextColor="#94A3B8"
               />
             </View>
           </View>
@@ -375,7 +387,7 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
           value={formData.remarks}
           onChangeText={(value) => handleInputChange('remarks', value)}
           placeholder="Enter any additional requirements or comments"
-          placeholderTextColor="#999"
+          placeholderTextColor="#94A3B8"
           multiline
           numberOfLines={4}
           returnKeyType="done"
@@ -478,6 +490,20 @@ export default function PaymentScheduleForm({ registryData, initialData, onSubmi
           </View>
         </View>
       </View>
+
+      {/* Reusable date picker modal (shared across all payment stages) */}
+      <DatePickerModal
+        visible={!!currentDateField}
+        value={currentDateField ? paymentDates[currentDateField] : null}
+        minimumDate={new Date()}
+        title={
+          currentDateField
+            ? PAYMENT_STAGES.find(s => s.id === currentDateField)?.stage || 'Select Payment Date'
+            : 'Select Payment Date'
+        }
+        onConfirm={handleDateConfirm}
+        onClose={() => setCurrentDateField(null)}
+      />
     </ScrollView>
   );
 }
@@ -493,22 +519,22 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
     marginBottom: 16,
     textAlign: 'center',
   },
   summaryCard: {
-    backgroundColor: '#f0f8ff',
+    backgroundColor: '#F1F5F9',
     borderRadius: 8,
     padding: 12,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: '#1E3A5F',
   },
   summaryTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#007AFF',
+    color: '#1E3A5F',
     marginBottom: 8,
   },
   summaryRow: {
@@ -518,12 +544,12 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     fontSize: 14,
-    color: '#333',
+    color: '#0F172A',
     fontWeight: '500',
   },
   summaryValue: {
     fontSize: 14,
-    color: '#007AFF',
+    color: '#1E3A5F',
     fontWeight: 'bold',
   },
   sectionContainer: {
@@ -532,12 +558,12 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
     marginBottom: 8,
   },
   sectionNote: {
     fontSize: 14,
-    color: '#666',
+    color: '#64748B',
     marginBottom: 16,
     fontStyle: 'italic',
   },
@@ -546,7 +572,7 @@ const styles = StyleSheet.create({
   },
   costSummaryText: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     fontWeight: 'bold',
     marginBottom: 8,
   },
@@ -555,52 +581,52 @@ const styles = StyleSheet.create({
   },
   loanText: {
     fontSize: 14,
-    color: '#666',
+    color: '#64748B',
     marginBottom: 4,
   },
   tableScrollContainer: {
     marginTop: 8,
   },
   stagesTable: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#F8FAFC',
     borderRadius: 8,
     overflow: 'hidden',
     minWidth: 480, // Increased width to accommodate date picker button
   },
   tableHeader: {
     flexDirection: 'row',
-    backgroundColor: '#e9ecef',
+    backgroundColor: '#F1F5F9',
     paddingVertical: 12,
     paddingHorizontal: 8,
   },
   tableHeaderText: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
     textAlign: 'center',
   },
   tableRow: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    borderBottomColor: '#dee2e6',
+    borderBottomColor: '#E2E8F0',
     paddingVertical: 12,
     paddingHorizontal: 8,
     backgroundColor: '#fff',
   },
   tableCell: {
     fontSize: 14,
-    color: '#333',
+    color: '#0F172A',
     textAlign: 'center',
   },
   stageName: {
     fontSize: 14,
-    color: '#333',
+    color: '#0F172A',
     fontWeight: '500',
     textAlign: 'left',
   },
   stageDescription: {
     fontSize: 12,
-    color: '#666',
+    color: '#64748B',
     textAlign: 'left',
     marginTop: 2,
   },
@@ -610,7 +636,7 @@ const styles = StyleSheet.create({
   datePickerButton: {
     backgroundColor: '#fff',
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 4,
     paddingHorizontal: 8,
     paddingVertical: 8,
@@ -618,19 +644,52 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  datePickerButtonFilled: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
   datePickerText: {
     fontSize: 12,
-    color: '#333',
+    color: '#0F172A',
     textAlign: 'center',
   },
   datePickerPlaceholder: {
-    color: '#999',
+    color: '#94A3B8',
   },
   methodCell: {
     fontWeight: '500',
   },
+  methodToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    minHeight: 36,
+  },
+  methodSelf: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#16A34A',
+  },
+  methodBank: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#2563EB',
+  },
+  methodToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  methodTextSelf: {
+    color: '#166534',
+  },
+  methodTextBank: {
+    color: '#1D4ED8',
+  },
   loanConfig: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#F8FAFC',
     borderRadius: 8,
     padding: 16,
     marginTop: 8,
@@ -643,7 +702,7 @@ const styles = StyleSheet.create({
   },
   loanLabel: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     flex: 1,
     fontWeight: '500',
   },
@@ -652,20 +711,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#fff',
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   currencySymbol: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     marginRight: 4,
     fontWeight: '500',
   },
   amountInput: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     minWidth: 100,
     textAlign: 'right',
   },
@@ -680,14 +739,14 @@ const styles = StyleSheet.create({
   },
   calculatedLabel: {
     fontSize: 14,
-    color: '#666',
+    color: '#64748B',
     marginBottom: 4,
   },
   calculatedValue: {
     fontSize: 16,
-    color: '#007AFF',
+    color: '#1E3A5F',
     fontWeight: 'bold',
-    backgroundColor: '#f0f8ff',
+    backgroundColor: '#F1F5F9',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 4,
@@ -700,18 +759,18 @@ const styles = StyleSheet.create({
   percentageInput: {
     backgroundColor: '#fff',
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     width: 50,
     textAlign: 'center',
   },
   percentageSymbol: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     marginLeft: 4,
   },
   formGroup: {
@@ -720,12 +779,12 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: '#0F172A',
     marginBottom: 6,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -737,7 +796,7 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   totalSection: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#F8FAFC',
     borderRadius: 8,
     padding: 16,
     marginBottom: 24,
@@ -745,7 +804,7 @@ const styles = StyleSheet.create({
   totalTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
     marginBottom: 12,
     textAlign: 'center',
   },
@@ -756,28 +815,28 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
   },
   totalAmount: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
   },
   finalTotalRow: {
     borderTopWidth: 1,
-    borderTopColor: '#dee2e6',
+    borderTopColor: '#E2E8F0',
     paddingTop: 8,
     marginTop: 8,
   },
   finalTotalLabel: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
   },
   finalTotalAmount: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#007AFF',
+    color: '#1E3A5F',
   },
   termsAcceptanceSection: {
     marginBottom: 20,
@@ -790,14 +849,14 @@ const styles = StyleSheet.create({
   termsSectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#333',
+    color: '#0F172A',
     marginBottom: 16,
   },
   termsContainer: {
-    backgroundColor: '#f8f9fa',
+    backgroundColor: '#F8FAFC',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#dee2e6',
+    borderColor: '#E2E8F0',
     marginBottom: 16,
   },
   termsContent: {
@@ -809,33 +868,33 @@ const styles = StyleSheet.create({
   termsSubTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#007AFF',
+    color: '#1E3A5F',
     marginBottom: 8,
   },
   termsText: {
     fontSize: 13,
-    color: '#333',
+    color: '#0F172A',
     lineHeight: 18,
     textAlign: 'justify',
   },
   termsImportantTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#dc3545',
+    color: '#DC2626',
     marginBottom: 8,
     textAlign: 'center',
   },
   termsImportantText: {
     fontSize: 14,
-    color: '#dc3545',
+    color: '#DC2626',
     fontWeight: 'bold',
     textAlign: 'center',
-    backgroundColor: '#fff3cd',
+    backgroundColor: '#FFFBEB',
     padding: 12,
     borderRadius: 6,
   },
   viewTermsButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#1E3A5F',
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 8,
@@ -856,7 +915,7 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderWidth: 2,
-    borderColor: '#ddd',
+    borderColor: '#E2E8F0',
     borderRadius: 4,
     marginRight: 12,
     justifyContent: 'center',
@@ -864,8 +923,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   checkboxChecked: {
-    backgroundColor: '#28a745',
-    borderColor: '#28a745',
+    backgroundColor: '#1E3A5F',
+    borderColor: '#1E3A5F',
   },
   checkmark: {
     color: '#fff',
@@ -874,19 +933,19 @@ const styles = StyleSheet.create({
   },
   checkboxText: {
     fontSize: 16,
-    color: '#333',
+    color: '#0F172A',
     flex: 1,
     lineHeight: 22,
   },
   submitButton: {
-    backgroundColor: '#28a745',
+    backgroundColor: '#1E3A5F',
     paddingVertical: 16,
     borderRadius: 8,
     alignItems: 'center',
     marginTop: 16,
   },
   submitButtonDisabled: {
-    backgroundColor: '#ccc',
+    backgroundColor: '#CBD5E1',
   },
   submitButtonText: {
     color: '#fff',
@@ -894,6 +953,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   submitButtonTextDisabled: {
-    color: '#999',
+    color: '#94A3B8',
   },
 });

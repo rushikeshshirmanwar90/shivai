@@ -18,6 +18,8 @@ import {
 import RNPickerSelect from 'react-native-picker-select';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { domain } from '@/lib/domain';
+import { useAuth } from '@/contexts/AuthContext';
+import { authenticatedFetch, isValidPhoneNumber } from '@/lib/api';
 
 const { width, height } = Dimensions.get('window');
 
@@ -57,6 +59,8 @@ interface Unit {
 }
 
 export default function AddCustomerForm() {
+  const { user, isAuthenticated } = useAuth();
+  
   // Form state
   const [customerName, setCustomerName] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -77,14 +81,25 @@ export default function AddCustomerForm() {
   const [loadingSections, setLoadingSections] = useState(false);
   const [loadingFlats, setLoadingFlats] = useState(false);
 
-  // Client ID - In a real app, this would come from authentication/context
-  const CLIENT_ID = "69600d70cd1b223a43790497"; // Using the provided client ID
+  // Get client ID from authenticated user
+  const CLIENT_ID = user?.clientId || user?.id;
+
+  // Redirect if not authenticated
+  useEffect(() => {
+    if (!isAuthenticated) {
+      Alert.alert('Authentication Required', 'Please login to continue', [
+        { text: 'OK', onPress: () => router.replace('/') }
+      ]);
+    }
+  }, [isAuthenticated]);
 
   // Fetch projects on component mount
   useEffect(() => {
-    console.log('Component mounted, fetching projects...');
-    fetchProjects();
-  }, []);
+    if (CLIENT_ID) {
+      console.log('Component mounted, fetching projects...');
+      fetchProjects();
+    }
+  }, [CLIENT_ID]);
 
   // Debug: Monitor projects state changes
   useEffect(() => {
@@ -128,9 +143,14 @@ export default function AddCustomerForm() {
       setSections([]);
       setFlats([]);
       
+      if (!CLIENT_ID) {
+        Alert.alert('Error', 'Client ID not found. Please login again.');
+        return;
+      }
+      
       console.log('Fetching projects for client ID:', CLIENT_ID);
       
-      const response = await fetch(`${domain}api/project?clientId=${CLIENT_ID}`, {
+      const response = await authenticatedFetch(`api/project?clientId=${CLIENT_ID}`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -222,7 +242,7 @@ export default function AddCustomerForm() {
       const buildingId = selectedSection.sectionId || selectedSection._id;
       console.log('🔍 Using building ID:', buildingId);
       
-      const buildingResponse = await fetch(`${domain}api/building?id=${buildingId}`);
+      const buildingResponse = await authenticatedFetch(`api/building?id=${buildingId}`);
       const buildingData = await buildingResponse.json();
       
       console.log('🏢 Building API response:', buildingData);
@@ -276,7 +296,7 @@ export default function AddCustomerForm() {
       return;
     }
 
-    if (phoneNumber.length !== 10) {
+    if (!isValidPhoneNumber(phoneNumber)) {
       Alert.alert('Error', 'Please enter a valid 10-digit phone number');
       return;
     }
@@ -332,7 +352,7 @@ export default function AddCustomerForm() {
       const selectedSectionObj = sections.find(s => s._id === selectedSection);
       const buildingId = selectedSectionObj?.sectionId || selectedSection;
       
-      const buildingResponse = await fetch(`${domain}api/building?id=${buildingId}`);
+      const buildingResponse = await authenticatedFetch(`api/building?id=${buildingId}`);
       const buildingData = await buildingResponse.json();
       
       if (!buildingData.success || !buildingData.data) {
@@ -358,8 +378,8 @@ export default function AddCustomerForm() {
       }
 
       // Update the unit with customer information
-      const updateResponse = await fetch(
-        `${domain}api/units?id=${selectedFlat}&buildingId=${buildingId}&floorId=${targetFloor._id}`,
+      const updateResponse = await authenticatedFetch(
+        `api/units?id=${selectedFlat}&buildingId=${buildingId}&floorId=${targetFloor._id}`,
         {
           method: 'PUT',
           headers: {
@@ -388,7 +408,40 @@ export default function AddCustomerForm() {
       if (!updateData.success) {
         throw new Error(updateData.message || 'Failed to book unit');
       }
-      
+
+      // Save customer record to the database
+      const finalPrice = discountPrice
+        ? Number(price) - Number(discountPrice)
+        : Number(price);
+
+      const customerPayload = {
+        name: customerName.trim(),
+        email: '',
+        phoneNumber: phoneNumber.trim(),
+        clientId: CLIENT_ID,
+        projectId: selectedProject,
+        sectionId: selectedSection,
+        flatId: selectedFlat,
+        flatNumber: originalUnit.unitNumber,
+        projectName: project?.name || '',
+        bookingDetails: {
+          originalPrice: Number(price),
+          discountAmount: discountPrice ? Number(discountPrice) : 0,
+          finalPrice,
+        },
+        bookingDate: new Date().toISOString(),
+      };
+
+      const customerResponse = await authenticatedFetch('api/customer', {
+        method: 'POST',
+        body: JSON.stringify(customerPayload),
+      });
+
+      const customerData = await customerResponse.json();
+      if (!customerResponse.ok || !customerData.success) {
+        throw new Error(customerData.message || 'Customer booked but failed to save to database');
+      }
+
       Alert.alert(
         'Customer Added Successfully!',
         `Customer: ${customerName}\nPhone: ${phoneNumber}\nProject: ${project?.name}\nSection: ${section?.name}\nFlat: ${originalUnit.unitNumber}\nPrice: ₹${price}${discountPrice ? `\nDiscount Price: ₹${discountPrice}` : ''}\n\nThe flat has been booked for this customer.`,
@@ -449,7 +502,7 @@ export default function AddCustomerForm() {
 
   return (
     <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF']}
+      colors={['#F8FAFC', '#F8FAFC']}
       style={styles.container}
     >
       <SafeAreaView style={styles.safeArea}>
@@ -485,7 +538,7 @@ export default function AddCustomerForm() {
             {/* Form Title */}
             <View style={styles.titleContainer}>
               <View style={styles.formBadge}>
-                <Ionicons name="person-add-outline" size={24} color="#3B82F6" />
+                <Ionicons name="person-add-outline" size={24} color="#1E3A5F" />
                 <Text style={styles.formText}>NEW CUSTOMER</Text>
               </View>
               <Text style={styles.formTitle}>Customer Registration</Text>
@@ -683,7 +736,7 @@ export default function AddCustomerForm() {
               {(price.trim() && !isNaN(Number(price)) && Number(price) > 0) && (
                 <View style={styles.finalPriceContainer}>
                   <View style={styles.finalPriceHeader}>
-                    <Ionicons name="calculator-outline" size={20} color="#10B981" />
+                    <Ionicons name="calculator-outline" size={20} color="#16A34A" />
                     <Text style={styles.finalPriceTitle}>Price Summary</Text>
                   </View>
                   
@@ -738,7 +791,7 @@ export default function AddCustomerForm() {
                 disabled={isLoading}
               >
                 <LinearGradient
-                  colors={isLoading ? ['#6B7280', '#4B5563'] : ['#3B82F6', '#60A5FA']}
+                  colors={isLoading ? ['#6B7280', '#4B5563'] : ['#1E3A5F', '#1E3A5F']}
                   style={styles.addButtonGradient}
                 >
                   {isLoading ? (
@@ -845,7 +898,7 @@ const styles = StyleSheet.create({
   formText: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: '#3B82F6',
+    color: '#1E3A5F',
     marginLeft: 8,
     letterSpacing: 1,
   },
@@ -1004,7 +1057,7 @@ const styles = StyleSheet.create({
   finalPriceTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#10B981',
+    color: '#16A34A',
   },
   priceBreakdown: {
     gap: 8,
@@ -1026,12 +1079,12 @@ const styles = StyleSheet.create({
   },
   discountPriceText: {
     fontSize: 14,
-    color: '#10B981',
+    color: '#16A34A',
     fontWeight: '600',
   },
   savingsText: {
     fontSize: 14,
-    color: '#EF4444',
+    color: '#DC2626',
     fontWeight: '600',
   },
   finalPriceRow: {
@@ -1050,7 +1103,7 @@ const styles = StyleSheet.create({
   },
   finalPriceAmount: {
     fontSize: 18,
-    color: '#10B981',
+    color: '#16A34A',
     fontWeight: 'bold',
   },
 });

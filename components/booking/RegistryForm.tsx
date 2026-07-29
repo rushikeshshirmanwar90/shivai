@@ -9,9 +9,11 @@ import {
 } from 'react-native';
 import RNPickerSelect from 'react-native-picker-select';
 import { RegistryFormData } from '@/app/book-flat';
+import { colors, radius, spacing, typography } from '@/constants/design';
 
 interface Props {
   initialData: RegistryFormData;
+  assignment?: any; // The assigned flat (real projectId / unitId / names)
   onSubmit: (data: RegistryFormData) => void;
   onBack: () => void;
 }
@@ -105,7 +107,7 @@ const FLATS = {
   ],
 };
 
-export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
+export default function RegistryForm({ initialData, assignment, onSubmit, onBack }: Props) {
   const [formData, setFormData] = useState<RegistryFormData>(initialData);
   const [directions, setDirections] = useState({
     north: '',
@@ -114,15 +116,17 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
     west: '',
   });
 
-  // Sample assigned data - in real app, this would come from API based on customer login
+  // Real assigned flat data (passed from the customer's property)
   const assignedData = {
-    project: 'Padmalaxmi',
-    flat: 'Tower 1 - Floor 1 - 101',
-    projectId: 'padmalaxmi',
-    flatId: 'tower1-101',
+    project: assignment?.projectName || 'Not assigned',
+    flat: assignment?.sectionName
+      ? `${assignment.sectionName} - ${assignment.unitNumber}`
+      : (assignment?.unitNumber || 'Not assigned'),
+    projectId: assignment?.projectId || '',
+    flatId: assignment?.unitId || '',
   };
 
-  // Pre-populate assigned project and flat
+  // Pre-populate the real assigned project and flat ObjectIds
   React.useEffect(() => {
     if (assignedData.projectId && assignedData.flatId) {
       setFormData(prev => ({
@@ -131,7 +135,7 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
         selectedFlat: assignedData.flatId,
       }));
     }
-  }, []);
+  }, [assignment]);
 
   const handleInputChange = (field: keyof RegistryFormData, value: string) => {
     setFormData(prev => ({
@@ -192,8 +196,9 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
       return false;
     }
 
-    if (!panNumber.trim() || panNumber.length !== 10) {
-      Alert.alert('Error', 'Please enter a valid 10-character PAN number');
+    // PAN format: ABCDE1234F (5 letters, 4 digits, 1 letter)
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(panNumber.trim().toUpperCase())) {
+      Alert.alert('Error', 'Please enter a valid PAN number (e.g., ABCDE1234F)');
       return false;
     }
 
@@ -371,44 +376,47 @@ export default function RegistryForm({ initialData, onSubmit, onBack }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#fff',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 20,
+    backgroundColor: colors.surface,
+    padding: spacing.lg,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.xl,
   },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 16,
+    fontSize: typography.h2,
+    fontWeight: typography.weightBold,
+    color: colors.text,
+    marginBottom: spacing.lg,
     textAlign: 'center',
   },
   formGroup: {
-    marginBottom: 12,
+    marginBottom: spacing.md,
   },
   label: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 6,
+    fontSize: typography.caption,
+    fontWeight: typography.weightMedium,
+    color: colors.textSecondary,
+    marginBottom: spacing.sm,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    backgroundColor: '#fff',
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    fontSize: typography.bodyLg,
+    color: colors.text,
+    backgroundColor: colors.surface,
   },
   readOnlyInput: {
-    backgroundColor: '#F9FAFB',
-    borderColor: '#E5E7EB',
+    backgroundColor: colors.surfaceAlt,
+    borderColor: colors.border,
   },
   readOnlyText: {
-    fontSize: 16,
-    color: '#374151',
-    fontWeight: '500',
+    fontSize: typography.bodyLg,
+    color: colors.textSecondary,
+    fontWeight: typography.weightMedium,
   },
   textArea: {
     height: 80,
@@ -416,60 +424,50 @@ const styles = StyleSheet.create({
   },
   pickerContainer: {
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderRadius: 8,
-    backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
   },
   helperText: {
-    fontSize: 12,
-    color: '#6B7280',
-    marginTop: 4,
+    fontSize: typography.small,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
     fontStyle: 'italic',
   },
   submitButton: {
-    backgroundColor: '#3B82F6',
-    paddingVertical: 14,
-    borderRadius: 8,
+    backgroundColor: colors.primary,
+    paddingVertical: spacing.lg,
+    borderRadius: radius.md,
     alignItems: 'center',
-    marginTop: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    marginTop: spacing.lg,
   },
   submitButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
+    color: colors.textInverse,
+    fontSize: typography.bodyLg,
+    fontWeight: typography.weightSemibold,
   },
 });
 
 const pickerSelectStyles = StyleSheet.create({
   inputIOS: {
-    fontSize: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
+    fontSize: typography.bodyLg,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
     borderWidth: 0,
-    color: '#1F2937',
-    paddingRight: 30, // to ensure the text is never behind the icon
+    color: colors.text,
+    paddingRight: 30,
   },
   inputAndroid: {
-    fontSize: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    fontSize: typography.bodyLg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
     borderWidth: 0,
-    color: '#1F2937',
-    paddingRight: 30, // to ensure the text is never behind the icon
+    color: colors.text,
+    paddingRight: 30,
   },
   placeholder: {
-    color: '#9CA3AF',
-    fontSize: 16,
+    color: colors.textMuted,
+    fontSize: typography.bodyLg,
   },
   iconContainer: {
     top: 10,

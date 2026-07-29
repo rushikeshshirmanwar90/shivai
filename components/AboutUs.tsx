@@ -17,7 +17,7 @@ export default function AboutUs() {
 
   return (
     <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF']}
+      colors={['#F8FAFC', '#F8FAFC']}
       style={styles.container}
     >
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
@@ -73,7 +73,7 @@ export default function AboutUs() {
             <View style={styles.valuesList}>
               <View style={styles.valueItem}>
                 <LinearGradient
-                  colors={['#3B82F6', '#60A5FA']}
+                  colors={['#1E3A5F', '#1E3A5F']}
                   style={styles.valueIconContainer}
                 >
                   <Ionicons name="diamond" size={24} color="white" />
@@ -84,7 +84,7 @@ export default function AboutUs() {
               
               <View style={styles.valueItem}>
                 <LinearGradient
-                  colors={['#10B981', '#34D399']}
+                  colors={['#16A34A', '#16A34A']}
                   style={styles.valueIconContainer}
                 >
                   <Ionicons name="shield-checkmark" size={24} color="white" />
@@ -125,7 +125,7 @@ export default function AboutUs() {
           {/* Call to Action */}
           <TouchableOpacity style={styles.ctaButton} onPress={handleBookFlat}>
             <LinearGradient
-              colors={['#10B981', '#34D399']}
+              colors={['#16A34A', '#16A34A']}
               style={styles.ctaButtonGradient}
             >
               <Ionicons name="home" size={20} color="white" />
@@ -211,13 +211,13 @@ const styles = StyleSheet.create({
   yearsNumber: {
     fontSize: 64,
     fontWeight: 'bold',
-    color: '#3B82F6',
+    color: '#1E3A5F',
     lineHeight: 64,
   },
   yearsText: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: '#3B82F6',
+    color: '#1E3A5F',
     letterSpacing: 2,
   },
   trustText: {
@@ -315,7 +315,7 @@ const styles = StyleSheet.create({
   statNumber: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#3B82F6',
+    color: '#1E3A5F',
     marginBottom: 4,
   },
   statLabel: {

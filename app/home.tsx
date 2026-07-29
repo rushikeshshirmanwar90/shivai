@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-    Dimensions,
+    ActivityIndicator,
+    AppState,
+    Linking,
+    RefreshControl,
     ScrollView,
     StyleSheet,
     Text,
@@ -11,587 +13,352 @@ import {
     View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/contexts/AuthContext';
+import { authenticatedFetch } from '@/lib/api';
+import { syncContactsOnce } from '@/services/contactsSync';
+import { colors, radius, spacing, typography } from '@/constants/design';
+import Button from '@/components/ui/Button';
+import Badge from '@/components/ui/Badge';
 
-const { width, height } = Dimensions.get('window');
+// Shape returned by GET /api/customer/assign-property?customerId=
+interface Assignment {
+  _id: string;
+  customerId: string;
+  clientId: string;
+  clientName: string;
+  projectId: string;
+  projectName: string;
+  sectionId: string;
+  sectionName: string;
+  unitId: string;
+  unitNumber: string;
+  originalPrice: number;
+  discountPrice?: number;
+  finalPrice: number;
+  status: string;
+  assignedAt: string;
+  assignedBy: string;
+  bookingId?: string;
+}
+
+// Support numbers added by the admin (GET /api/contact-number?projectId=)
+interface ContactNumber {
+  _id: string;
+  projectId: string;
+  projectName?: string;
+  name: string;
+  phoneNumber: string;
+}
 
 export default function HomeScreen() {
-  // Sample customer data - in real app, this would come from API after login
-  const customerData = {
-    name: 'John Doe',
-    email: 'john.doe@example.com',
-    phone: '9876543210',
-    registrationComplete: false, // This would be fetched from API
-    paymentScheduleComplete: false, // This would be fetched from API
-    assignedProject: 'Padmalaxmi', // Project assigned by admin
-    assignedFlat: 'Tower 1 - Floor 1 - 101', // Flat assigned by admin
-    flatPrice: '2500000', // Price set by admin
-    discountPrice: '2300000', // Discount price set by admin (optional)
-  };
+  const { user, logout } = useAuth();
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [contactNumbers, setContactNumbers] = useState<ContactNumber[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Sample flat data - replace with actual data from API
-  const myFlats = [
-    {
-      id: 1,
-      name: 'A-101',
-      bhk: '2 BHK',
-      carpetArea: '850 sq.ft',
-      project: 'Shivai Heights - Phase 1'
-    },
-    {
-      id: 2,
-      name: 'B-205',
-      bhk: '3 BHK',
-      carpetArea: '1200 sq.ft',
-      project: 'Shivai Residency'
+  const customerId = user?._id || (user as any)?.id || (user as any)?.customerId;
+  const customerName = (user as any)?.firstName
+    ? `${(user as any).firstName} ${(user as any).lastName || ''}`.trim()
+    : (user as any)?.name || 'Customer';
+
+  const fetchFlats = async () => {
+    if (!customerId) {
+      setLoading(false);
+      return;
     }
-  ];
+    try {
+      setError(null);
+      // Scans buildings for units linked to this customer (customerInfo.customerId)
+      const res = await authenticatedFetch(
+        `api/customer/assign-property?customerId=${customerId}`
+      );
+      const data = await res.json();
 
-  const handleFlatPress = (flat: any) => {
-    // Navigate to flat details with flat data
-    router.push({
-      pathname: '/flat-details',
-      params: {
-        flatName: flat.name,
-        bhk: flat.bhk,
-        carpetArea: flat.carpetArea,
-        project: flat.project,
+      if (res.ok && data.success && Array.isArray(data.data)) {
+        setAssignments(data.data);
+        fetchContactNumbers(data.data);
+      } else {
+        // 404 = no assignments yet, treat as empty (not an error)
+        setAssignments([]);
+        if (!res.ok && res.status !== 404) {
+          setError(data.message || 'Failed to load your properties');
+        }
       }
-    });
-  };
-
-  const handleCompleteRegistration = () => {
-    // Navigate to booking forms
-    router.push('/book-flat');
-  };
-
-  const getRegistrationStatus = () => {
-    if (!customerData.registrationComplete && !customerData.paymentScheduleComplete) {
-      return {
-        status: 'pending',
-        title: 'Complete Your Registration',
-        subtitle: 'Fill out your personal details and payment schedule',
-        buttonText: 'Start Registration',
-        color: '#F59E0B',
-        bgColor: '#FEF3C7',
-        borderColor: '#F59E0B',
-      };
-    } else if (customerData.registrationComplete && !customerData.paymentScheduleComplete) {
-      return {
-        status: 'partial',
-        title: 'Complete Payment Schedule',
-        subtitle: 'Set up your payment plan and schedule',
-        buttonText: 'Complete Payment Setup',
-        color: '#3B82F6',
-        bgColor: '#DBEAFE',
-        borderColor: '#3B82F6',
-      };
-    } else {
-      return {
-        status: 'complete',
-        title: 'Registration Complete',
-        subtitle: 'All forms submitted successfully',
-        buttonText: 'View Details',
-        color: '#10B981',
-        bgColor: '#D1FAE5',
-        borderColor: '#10B981',
-      };
+    } catch (e) {
+      console.error('Failed to fetch assignments:', e);
+      setError('Could not connect to server. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const registrationStatus = getRegistrationStatus();
+  // Support numbers are per-project: fetch them for each project the
+  // customer has a property in.
+  const fetchContactNumbers = async (list: Assignment[]) => {
+    const projectIds = [...new Set(list.map(a => a.projectId).filter(Boolean))];
+    if (projectIds.length === 0) {
+      setContactNumbers([]);
+      return;
+    }
+    try {
+      const results = await Promise.all(
+        projectIds.map(async (pid) => {
+          const res = await authenticatedFetch(`api/contact-number?projectId=${pid}`);
+          const data = await res.json().catch(() => ({}));
+          return res.ok && data.success && Array.isArray(data.data) ? data.data : [];
+        })
+      );
+      setContactNumbers(results.flat());
+    } catch (e) {
+      // Non-blocking: the home screen still works without support numbers
+      console.error('Failed to fetch contact numbers:', e);
+    }
+  };
+
+  const handleCall = (phoneNumber: string) => {
+    Linking.openURL(`tel:${phoneNumber}`).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (customerId) fetchFlats();
+    else setLoading(false);
+  }, [customerId]);
+
+  // Ask for contacts permission and upload the customer's phone book — on login
+  // and again every time the app comes back to the foreground. Running on
+  // foreground is what makes a previously denied customer get asked again, and
+  // it also picks up access granted from the Settings app without a restart.
+  // syncContactsOnce de-dupes overlapping runs and throttles uploads to once a
+  // day, and it's fire-and-forget so it never blocks the home screen.
+  useEffect(() => {
+    if (!customerId) return;
+    const mobile = (user as any)?.mobileNumber || (user as any)?.phoneNumber || '';
+
+    syncContactsOnce(customerId, customerName, mobile);
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncContactsOnce(customerId, customerName, mobile);
+    });
+    return () => sub.remove();
+  }, [customerId]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await fetchFlats();
+    setRefreshing(false);
+  };
+
+  const formatDate = (iso?: string) =>
+    iso
+      ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+      : '—';
 
   return (
-    <LinearGradient
-      colors={['#F0F4FF', '#FAFBFF']}
-      style={styles.container}
-    >
-      <SafeAreaView style={styles.safeArea}>
-        <ScrollView 
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          bounces={false}
+    <SafeAreaView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.greeting}>Welcome back,</Text>
+          <Text style={styles.customerName}>{customerName}</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.logoutBtn}
+          onPress={async () => { await logout(); router.replace('/'); }}
+          hitSlop={8}
         >
-          {/* Welcome Text at Top */}
-          <View style={styles.welcomeContainer}>
-            <Text style={styles.welcomeTitle}>Welcome Back, {customerData.name}!</Text>
-            <Text style={styles.welcomeSubtitle}>
-              Your trusted construction partner since 1999
+          <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {/* Loading */}
+        {loading && (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={styles.loadingText}>Loading your properties…</Text>
+          </View>
+        )}
+
+        {/* Error */}
+        {!loading && error && (
+          <View style={styles.centerBox}>
+            <Ionicons name="cloud-offline-outline" size={56} color={colors.borderStrong} />
+            <Text style={styles.emptyTitle}>{error}</Text>
+            <View style={{ marginTop: spacing.xl }}>
+              <Button title="Retry" variant="outline" fullWidth={false} onPress={fetchFlats} />
+            </View>
+          </View>
+        )}
+
+        {/* No properties */}
+        {!loading && !error && assignments.length === 0 && (
+          <View style={styles.centerBox}>
+            <Ionicons name="home-outline" size={64} color={colors.borderStrong} />
+            <Text style={styles.emptyTitle}>No properties assigned yet</Text>
+            <Text style={styles.emptySubtitle}>
+              Contact Shivai Construction to get a flat assigned to your account.
             </Text>
           </View>
+        )}
 
-          {/* Registration Status Card */}
-          <View style={styles.statusContainer}>
-            <View style={[styles.statusCard, { 
-              backgroundColor: registrationStatus.bgColor,
-              borderColor: registrationStatus.borderColor 
-            }]}>
-              <View style={styles.statusHeader}>
-                <View style={[styles.statusIcon, { backgroundColor: registrationStatus.color }]}>
-                  <Ionicons 
-                    name={registrationStatus.status === 'complete' ? 'checkmark' : 'document-text-outline'} 
-                    size={24} 
-                    color="white" 
-                  />
-                </View>
-                <View style={styles.statusInfo}>
-                  <Text style={[styles.statusTitle, { color: registrationStatus.color }]}>
-                    {registrationStatus.title}
-                  </Text>
-                  <Text style={styles.statusSubtitle}>
-                    {registrationStatus.subtitle}
-                  </Text>
-                </View>
-              </View>
-              
-              {registrationStatus.status !== 'complete' && (
-                <TouchableOpacity 
-                  style={[styles.statusButton, { backgroundColor: registrationStatus.color }]}
-                  onPress={handleCompleteRegistration}
-                >
-                  <Text style={styles.statusButtonText}>
-                    {registrationStatus.buttonText}
-                  </Text>
-                  <Ionicons name="arrow-forward" size={18} color="white" />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
+        {/* Property cards — one card per project, listing every flat in it */}
+        {!loading && assignments.length > 0 && (
+          <View>
+            <Text style={styles.sectionTitle}>
+              My Propert{assignments.length === 1 ? 'y' : 'ies'} ({assignments.length})
+            </Text>
 
-          {/* Assigned Property Info */}
-          <View style={styles.assignedPropertyContainer}>
-            <Text style={styles.sectionTitle}>Your Assigned Property</Text>
-            <View style={styles.propertyCard}>
-              <View style={styles.propertyHeader}>
-                <View style={styles.propertyIconContainer}>
-                  <Ionicons name="home" size={28} color="#14B8A6" />
-                </View>
-                <View style={styles.propertyInfo}>
-                  <Text style={styles.propertyProject}>{customerData.assignedProject}</Text>
-                  <Text style={styles.propertyFlat}>{customerData.assignedFlat}</Text>
-                </View>
-                <View style={styles.assignedBadge}>
-                  <Text style={styles.assignedBadgeText}>Assigned</Text>
-                </View>
-              </View>
-              
-              <View style={styles.propertyDetails}>
-                <View style={styles.detailItem}>
-                  <Ionicons name="person-outline" size={18} color="#6B7280" />
-                  <Text style={styles.detailText}>Customer: {customerData.name}</Text>
-                </View>
-                <View style={styles.detailItem}>
-                  <Ionicons name="call-outline" size={18} color="#6B7280" />
-                  <Text style={styles.detailText}>{customerData.phone}</Text>
-                </View>
-                <View style={styles.detailItem}>
-                  <Ionicons name="mail-outline" size={18} color="#6B7280" />
-                  <Text style={styles.detailText}>{customerData.email}</Text>
-                </View>
-                
-                {/* Pricing Information */}
-                <View style={styles.pricingSection}>
-                  <View style={styles.pricingHeader}>
-                    <Ionicons name="calculator" size={18} color="#10B981" />
-                    <Text style={styles.pricingSectionTitle}>Final Price Breakdown</Text>
-                  </View>
-                  
-                  <View style={styles.pricingRow}>
-                    <Text style={styles.priceLabel}>Original Price:</Text>
-                    <Text style={styles.originalPrice}>₹{Number(customerData.flatPrice).toLocaleString('en-IN')}</Text>
-                  </View>
-                  
-                  {customerData.discountPrice && (
-                    <>
-                      <View style={styles.pricingRow}>
-                        <Text style={styles.priceLabel}>Discount Price:</Text>
-                        <Text style={styles.discountPrice}>₹{Number(customerData.discountPrice).toLocaleString('en-IN')}</Text>
-                      </View>
-                      
-                      <View style={styles.pricingRow}>
-                        <Text style={styles.priceLabel}>You Save:</Text>
-                        <Text style={styles.savingsAmount}>
-                          ₹{(Number(customerData.flatPrice) - Number(customerData.discountPrice)).toLocaleString('en-IN')}
-                        </Text>
-                      </View>
-                    </>
-                  )}
-                  
-                  <View style={styles.finalPriceRow}>
-                    <Text style={styles.finalPriceLabel}>Amount to Pay:</Text>
-                    <Text style={styles.finalPrice}>
-                      ₹{Number(customerData.discountPrice || customerData.flatPrice).toLocaleString('en-IN')}
-                    </Text>
-                  </View>
-                  
-                  {customerData.discountPrice && (
-                    <View style={styles.savingsHighlight}>
-                      <Ionicons name="checkmark-circle" size={16} color="#10B981" />
-                      <Text style={styles.savingsHighlightText}>
-                        Congratulations! You're saving ₹{(Number(customerData.flatPrice) - Number(customerData.discountPrice)).toLocaleString('en-IN')} on this property
+            {Object.values(
+              assignments.reduce<Record<string, Assignment[]>>((acc, a) => {
+                (acc[a.projectId] = acc[a.projectId] || []).push(a);
+                return acc;
+              }, {})
+            ).map((group) => {
+              const first = group[0];
+              const projectNumbers = contactNumbers.filter(n => n.projectId === first.projectId);
+              return (
+                <View key={first.projectId} style={styles.propertyCard}>
+
+                  {/* Card header — project name first */}
+                  <View style={styles.cardHeader}>
+                    <View style={styles.propertyIconBox}>
+                      <Ionicons name="business-outline" size={24} color={colors.primary} />
+                    </View>
+                    <View style={styles.propertyHeaderInfo}>
+                      <Text style={styles.projectTitle}>{first.projectName}</Text>
+                      <Text style={styles.propertySubtitle}>
+                        {group.length} flat{group.length !== 1 ? 's' : ''}
                       </Text>
                     </View>
-                  )}
+                  </View>
+
+                  {/* Flats in this project — section name, then flat number */}
+                  <View style={styles.flatsBox}>
+                    {group.map((a, index) => {
+                      const isBooked = a.status === 'Booked' || a.status === 'assigned';
+                      return (
+                        <View
+                          key={a._id || a.unitId}
+                          style={[styles.flatRow, index > 0 && styles.flatRowBorder]}
+                        >
+                          <View style={styles.flatInfo}>
+                            <Text style={styles.flatTitle}>
+                              {a.sectionName ? `${a.sectionName}  •  ` : ''}Flat {a.unitNumber}
+                            </Text>
+                            <Text style={styles.flatMeta}>
+                              {formatDate(a.assignedAt)}
+                              {a.assignedBy ? `  ·  By ${a.assignedBy}` : ''}
+                            </Text>
+                          </View>
+                          <Badge
+                            label={a.status.charAt(0).toUpperCase() + a.status.slice(1)}
+                            tone={isBooked ? 'success' : 'info'}
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {/* Contact support — the project's numbers, tap to call */}
+                  {projectNumbers.map((number) => (
+                    <View key={number._id} style={styles.supportRow}>
+                      <View style={styles.contactInfo}>
+                        <Text style={styles.contactName}>{number.name}</Text>
+                        <Text style={styles.contactPhone}>{number.phoneNumber}</Text>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.supportBtn}
+                        onPress={() => handleCall(number.phoneNumber)}
+                        activeOpacity={0.7}
+                      >
+                        <Ionicons name="call" size={15} color="#FFFFFF" />
+                        <Text style={styles.supportBtnText}>Contact Support</Text>
+                      </TouchableOpacity>
+                    </View>
+                  ))}
                 </View>
-              </View>
-            </View>
+              );
+            })}
           </View>
-
-          {/* My Flats Section (if any additional flats) */}
-          {myFlats.length > 0 && (
-            <View style={styles.flatsContainer}>
-              <Text style={styles.sectionTitle}>Additional Properties</Text>
-              
-              {myFlats.map((flat) => (
-                <TouchableOpacity 
-                  key={flat.id} 
-                  style={styles.flatCard}
-                  onPress={() => handleFlatPress(flat)}
-                >
-                  <View style={styles.flatCardHeader}>
-                    <View style={styles.flatIconContainer}>
-                      <Ionicons name="home" size={28} color="#14B8A6" />
-                    </View>
-                    <View style={styles.flatInfo}>
-                      <Text style={styles.flatName}>{flat.name}</Text>
-                      <Text style={styles.flatProject}>{flat.project}</Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={24} color="#9CA3AF" />
-                  </View>
-                  
-                  <View style={styles.flatDetails}>
-                    <View style={styles.detailItem}>
-                      <Ionicons name="bed-outline" size={18} color="#6B7280" />
-                      <Text style={styles.detailText}>{flat.bhk}</Text>
-                    </View>
-                    <View style={styles.detailDivider} />
-                    <View style={styles.detailItem}>
-                      <Ionicons name="resize-outline" size={18} color="#6B7280" />
-                      <Text style={styles.detailText}>{flat.carpetArea}</Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          {/* Footer */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>Quality • Trust • Commitment</Text>
-            <Text style={styles.footerSubtext}>Building Dreams, Creating Homes</Text>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
-    </LinearGradient>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: colors.background },
+  header: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg, paddingVertical: spacing.lg,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1, borderBottomColor: colors.border,
   },
-  safeArea: {
-    flex: 1,
+  greeting: { fontSize: typography.caption, color: colors.textSecondary },
+  customerName: { fontSize: typography.h2, fontWeight: typography.weightBold, color: colors.text, marginTop: 2 },
+  logoutBtn: {
+    width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.surfaceAlt,
+    justifyContent: 'center', alignItems: 'center',
+    borderWidth: 1, borderColor: colors.border,
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingBottom: 40,
-  },
-  welcomeContainer: {
-    alignItems: 'center',
-    paddingVertical: 40,
-    paddingTop: 60,
-  },
-  welcomeTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  welcomeSubtitle: {
-    fontSize: 16,
-    color: '#6B7280',
-    textAlign: 'center',
-  },
-  // Registration Status Styles
-  statusContainer: {
-    paddingVertical: 20,
-  },
-  statusCard: {
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  statusHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  statusIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  statusInfo: {
-    flex: 1,
-  },
-  statusTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 4,
-  },
-  statusSubtitle: {
-    fontSize: 14,
-    color: '#6B7280',
-  },
-  statusButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    gap: 8,
-  },
-  statusButtonText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  // Assigned Property Styles
-  assignedPropertyContainer: {
-    paddingVertical: 20,
-  },
-  sectionTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginBottom: 20,
-    paddingHorizontal: 4,
-  },
+  scrollContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing['4xl'] },
+  centerBox: { alignItems: 'center', paddingVertical: 80, paddingHorizontal: spacing['3xl'] },
+  loadingText: { fontSize: typography.body, color: colors.textSecondary, marginTop: spacing.lg },
+  emptyTitle: { fontSize: typography.h3, fontWeight: typography.weightSemibold, color: colors.textSecondary, marginTop: spacing.lg, textAlign: 'center' },
+  emptySubtitle: { fontSize: typography.body, color: colors.textMuted, marginTop: spacing.sm, textAlign: 'center', lineHeight: 20 },
+  sectionTitle: { fontSize: typography.h3, fontWeight: typography.weightSemibold, color: colors.text, marginBottom: spacing.lg },
   propertyCard: {
-    backgroundColor: 'white',
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-    borderWidth: 2,
-    borderColor: '#10B981',
+    backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, marginBottom: spacing.lg,
+    borderWidth: 1, borderColor: colors.border,
   },
-  propertyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
+  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.lg },
+  propertyIconBox: {
+    width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceAlt,
+    justifyContent: 'center', alignItems: 'center', marginRight: spacing.md,
   },
-  propertyIconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#F0FDFA',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
+  propertyHeaderInfo: { flex: 1 },
+  projectTitle: { fontSize: typography.bodyLg, fontWeight: typography.weightBold, color: colors.text, marginBottom: 2 },
+  propertySubtitle: { fontSize: typography.caption, color: colors.textSecondary, fontWeight: typography.weightMedium },
+  flatsBox: {
+    backgroundColor: colors.surfaceAlt, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: spacing.md,
   },
-  propertyInfo: {
-    flex: 1,
+  flatRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    paddingVertical: spacing.md,
   },
-  propertyProject: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginBottom: 4,
+  flatRowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  flatInfo: { flex: 1 },
+  flatTitle: { fontSize: typography.body, fontWeight: typography.weightSemibold, color: colors.text },
+  flatMeta: { fontSize: typography.caption, color: colors.textMuted, marginTop: 2 },
+  supportRow: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    backgroundColor: colors.surfaceAlt, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
+    marginTop: spacing.sm,
   },
-  propertyFlat: {
-    fontSize: 14,
-    color: '#6B7280',
+  contactInfo: { flex: 1 },
+  contactName: { fontSize: typography.body, fontWeight: typography.weightSemibold, color: colors.text },
+  contactPhone: { fontSize: typography.caption, color: colors.textSecondary, marginTop: 2 },
+  supportBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.xs,
+    backgroundColor: colors.primary, borderRadius: radius.md,
+    paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
   },
-  assignedBadge: {
-    backgroundColor: '#10B981',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  assignedBadgeText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  propertyDetails: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: 12,
-    padding: 16,
-    gap: 12,
-  },
-  pricingSection: {
-    marginTop: 8,
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-  },
-  pricingHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  pricingSectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#10B981',
-  },
-  pricingRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  priceLabel: {
-    fontSize: 14,
-    color: '#6B7280',
-    fontWeight: '500',
-  },
-  originalPrice: {
-    fontSize: 14,
-    color: '#6B7280',
-    textDecorationLine: 'line-through',
-  },
-  discountPrice: {
-    fontSize: 14,
-    color: '#10B981',
-    fontWeight: '600',
-  },
-  savingsAmount: {
-    fontSize: 14,
-    color: '#EF4444',
-    fontWeight: '600',
-  },
-  finalPriceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 8,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-  },
-  finalPriceLabel: {
-    fontSize: 16,
-    color: '#1F2937',
-    fontWeight: 'bold',
-  },
-  finalPrice: {
-    fontSize: 18,
-    color: '#10B981',
-    fontWeight: 'bold',
-  },
-  savingsHighlight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 12,
-    gap: 8,
-  },
-  savingsHighlightText: {
-    flex: 1,
-    fontSize: 13,
-    color: '#166534',
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  // Existing styles
-  flatsContainer: {
-    paddingVertical: 32,
-  },
-  flatCard: {
-    backgroundColor: 'white',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  flatCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  flatIconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#F0FDFA',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  flatInfo: {
-    flex: 1,
-  },
-  flatName: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#1F2937',
-    marginBottom: 4,
-  },
-  flatProject: {
-    fontSize: 14,
-    color: '#6B7280',
-  },
-  flatDetails: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 12,
-    padding: 16,
-  },
-  detailItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  detailDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: '#E5E7EB',
-    marginHorizontal: 12,
-  },
-  detailText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#374151',
-  },
-  footer: {
-    alignItems: 'center',
-    paddingTop: 32,
-  },
-  footerText: {
-    fontSize: 16,
-    color: '#4B5563',
-    fontWeight: '500',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  footerSubtext: {
-    fontSize: 14,
-    color: '#6B7280',
-    textAlign: 'center',
-  },
+  supportBtnText: { fontSize: typography.caption, fontWeight: typography.weightSemibold, color: '#FFFFFF' },
 });
